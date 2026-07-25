@@ -81,6 +81,17 @@ async function share() {
         </router-link>
       </nav>
 
+      <p class="mt-2 text-[0.7rem] text-slate-600">
+        <a
+          href="https://kilden.io"
+          target="_blank"
+          rel="noopener"
+          class="font-semibold text-slate-500 transition-colors hover:text-slate-400"
+        >
+          Web analytics por Kilden
+        </a>
+      </p>
+
       <div v-if="route.name === 'cards'" class="mt-3.5 flex flex-col items-center gap-1.5">
         <span class="text-[0.7rem] font-semibold uppercase tracking-wider text-slate-600">
           Modo de juego
@@ -103,17 +114,5 @@ async function share() {
     <main>
       <router-view />
     </main>
-
-    <footer class="mt-10 pb-6 text-center text-xs text-slate-600">
-      Bingoo ·
-      <a
-        href="https://kilden.io"
-        target="_blank"
-        rel="noopener"
-        class="font-semibold text-slate-500 transition-colors hover:text-slate-400"
-      >
-        Web analytics por Kilden
-      </a>
-    </footer>
   </div>
 </template>

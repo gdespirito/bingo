@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useBingoState } from '@/composables/useBingoState'
 import { track } from '@/analytics'
@@ -6,6 +7,8 @@ import type { GameMode } from '@/composables/useBingoState'
 
 const route = useRoute()
 const { activeGameMode, gameModes, setGameMode } = useBingoState()
+
+const copied = ref(false)
 
 function onSetGameMode(mode: GameMode) {
   if (mode !== activeGameMode.value) track('modo_juego_cambiado', { modo: mode })
@@ -15,12 +18,32 @@ function onSetGameMode(mode: GameMode) {
 async function share() {
   const text = '¡Juega al bingo gratis con esta herramienta! 🎱'
   const url = 'https://bingoo.app'
-  const canNativeShare = 'share' in navigator
-  track('app_compartida', { metodo: canNativeShare ? 'nativo' : 'whatsapp' })
-  if (canNativeShare) {
-    await navigator.share({ title: 'Bingoo', text, url })
-  } else {
+  const shareData = { title: 'Bingoo', text, url }
+
+  // Share sheet nativo (mobile y algunos desktops): solo si el dispositivo lo soporta de verdad.
+  if (typeof navigator.canShare === 'function' && navigator.canShare(shareData)) {
+    try {
+      await navigator.share(shareData)
+      track('app_compartida', { metodo: 'nativo' })
+    } catch (err) {
+      // El usuario canceló el share sheet: no es un error.
+      if ((err as Error)?.name !== 'AbortError') {
+        window.open(`https://wa.me/?text=${encodeURIComponent(text + ' ' + url)}`, '_blank')
+        track('app_compartida', { metodo: 'whatsapp' })
+      }
+    }
+    return
+  }
+
+  // Desktop: copiar el link con feedback visual, con fallback a WhatsApp.
+  try {
+    await navigator.clipboard.writeText(`${text} ${url}`)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2000)
+    track('app_compartida', { metodo: 'copiado' })
+  } catch {
     window.open(`https://wa.me/?text=${encodeURIComponent(text + ' ' + url)}`, '_blank')
+    track('app_compartida', { metodo: 'whatsapp' })
   }
 }
 </script>
@@ -38,15 +61,21 @@ async function share() {
           </router-link>
         </h1>
         <button
-          class="absolute right-0 flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-300 transition-all hover:bg-slate-700 hover:text-white"
+          class="absolute right-0 flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all"
+          :class="copied
+            ? 'bg-emerald-600 text-white'
+            : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'"
           @click="share"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <svg v-if="copied" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+          <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
             <polyline points="16 6 12 2 8 6"/>
             <line x1="12" y1="2" x2="12" y2="15"/>
           </svg>
-          Compartir
+          {{ copied ? '¡Copiado!' : 'Compartir' }}
         </button>
       </div>
 

@@ -9,12 +9,22 @@ interface Speaker {
 const SOUND_KEY = 'bingo-sound-enabled'
 const SPEAKER_KEY = 'bingo-speaker'
 
+const BASE_URL = 'https://storage.freshwork.dev/bingo'
+
 const speakers: Speaker[] = [
-  { id: 'gonza', name: 'Gonza', baseUrl: 'https://storage.freshwork.dev/bingo/gonza' },
+  { id: 'cristian', name: 'Cristian', baseUrl: `${BASE_URL}/cristian` },
+  { id: 'camila', name: 'Camila', baseUrl: `${BASE_URL}/camila` },
+  { id: 'catalina', name: 'Catalina', baseUrl: `${BASE_URL}/catalina` },
+  { id: 'josefin', name: 'Josefin', baseUrl: `${BASE_URL}/josefin` },
+  { id: 'esperanza', name: 'Esperanza', baseUrl: `${BASE_URL}/esperanza` },
 ]
 
 const soundEnabled = ref<boolean>(localStorage.getItem(SOUND_KEY) === 'true')
-const selectedSpeakerId = ref<string>(localStorage.getItem(SPEAKER_KEY) ?? speakers[0]!.id)
+// Una voz guardada que ya no existe dejaría el selector en blanco, así que se descarta.
+const storedSpeakerId = localStorage.getItem(SPEAKER_KEY)
+const selectedSpeakerId = ref<string>(
+  speakers.some((s) => s.id === storedSpeakerId) ? storedSpeakerId! : speakers[0]!.id,
+)
 const preloadProgress = ref(0)
 const isPreloading = ref(false)
 

@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useHead } from '@unhead/vue'
 import { useAudioRecorder } from '@/composables/useAudioRecorder'
+import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
+import { DRAFT_VOICE_ID } from '@/composables/voiceStorage'
+import { IncompleteVoiceZipError, TOTAL_NUMBERS } from '@/composables/voiceZip'
 
 useHead({
   title: 'Graba el Audio para tu Bingo | Bingoo',
@@ -19,6 +23,7 @@ const {
   currentNumber,
   status,
   exportProgress,
+  storageError,
   recordedCount,
   toggleRecording,
   goToNumber,
@@ -26,6 +31,84 @@ const {
   deleteRecording,
   exportZip,
 } = useAudioRecorder()
+
+const { localVoices, importZip, removeVoice, renameVoice } = useVoiceLibrary()
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const importError = ref('')
+const importName = ref('')
+// Importar 75 clips toma segundos: sin este flag el botón sigue habilitado,
+// un segundo clic dispara importZip() de nuevo (genera un id nuevo por
+// llamada) y quedan dos voces duplicadas con el mismo nombre.
+const isImporting = ref(false)
+
+const draftVoice = computed(() => localVoices.value.find((v) => v.isDraft) ?? null)
+const importedVoices = computed(() => localVoices.value.filter((v) => !v.isDraft))
+
+function formatMissing(missing: number[]): string {
+  const shown = missing.slice(0, 10).join(', ')
+  return missing.length > 10 ? `${shown} y ${missing.length - 10} más` : shown
+}
+
+// En Chrome, cuando IndexedDB no puede escribir más, la transacción aborta
+// con un DOMException llamado 'QuotaExceededError'. Sin distinguirlo del
+// resto, un ZIP perfectamente válido que no entra por falta de espacio
+// terminaba mostrando "¿Seguro que es un archivo de voz del bingo?", que es
+// el mensaje equivocado.
+function isQuotaError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'QuotaExceededError'
+}
+
+async function onFilePicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || isImporting.value) return
+
+  importError.value = ''
+  isImporting.value = true
+  try {
+    await importZip(file, importName.value.trim() || 'Voz importada')
+    importName.value = ''
+  } catch (e) {
+    if (e instanceof IncompleteVoiceZipError) {
+      importError.value =
+        e.missing.length === TOTAL_NUMBERS
+          ? 'Ese ZIP no tiene ningún audio del bingo. ¿Seguro que es el archivo correcto?'
+          : `Al ZIP le faltan los números: ${formatMissing(e.missing)}`
+    } else if (isQuotaError(e)) {
+      importError.value =
+        'No hay espacio suficiente para guardar esta voz. Libera espacio o elimina alguna voz guardada.'
+    } else {
+      importError.value = 'No se pudo leer el ZIP. ¿Seguro que es un archivo de voz del bingo?'
+    }
+  } finally {
+    isImporting.value = false
+  }
+}
+
+function onRenameDraft(event: Event) {
+  const input = event.target as HTMLInputElement
+  const value = input.value.trim()
+  if (value) {
+    void renameVoice(DRAFT_VOICE_ID, value)
+  } else {
+    // Sin esto, el input queda en blanco en el DOM (el :value de Vue no lo
+    // revierte porque el nombre almacenado no cambió) y el usuario cree que
+    // borró el nombre.
+    input.value = draftVoice.value?.name ?? ''
+  }
+}
+
+function onRenameVoice(voiceId: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  const value = input.value.trim()
+  if (value) {
+    void renameVoice(voiceId, value)
+  } else {
+    input.value = importedVoices.value.find((v) => v.id === voiceId)?.name ?? ''
+  }
+}
 
 function getNumbers(start: number, end: number): number[] {
   const nums: number[] = []
@@ -96,6 +179,13 @@ function getNumbers(start: number, end: number): number[] {
       </div>
     </div>
 
+    <p
+      v-if="storageError"
+      class="mb-3 rounded-lg border border-red-900 bg-red-950/40 px-3 py-2 text-center text-xs text-red-300"
+    >
+      {{ storageError }}
+    </p>
+
     <!-- Progress grid -->
     <div class="mb-4 grid grid-cols-5 gap-1 sm:gap-1.5">
       <div v-for="col in columns" :key="col.letter" class="flex flex-col gap-0.5 sm:gap-1">
@@ -132,6 +222,69 @@ function getNumbers(start: number, end: number): number[] {
       >
         Exportar ZIP ({{ recordedCount }}/75)
       </button>
+    </div>
+
+    <!-- Nombre del borrador -->
+    <div v-if="draftVoice" class="mt-4 flex flex-col items-center gap-1">
+      <label class="text-xs font-semibold text-slate-500">Nombre de tu voz</label>
+      <input
+        class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-center text-sm text-slate-200 outline-none focus:border-slate-500"
+        :value="draftVoice.name"
+        placeholder="Mi voz"
+        @blur="onRenameDraft"
+      />
+    </div>
+
+    <p class="mt-3 text-center text-xs text-slate-600">
+      Guarda el ZIP para respaldar tu voz o importarla en otro dispositivo.
+    </p>
+
+    <!-- Importar -->
+    <div class="mt-6 border-t border-slate-800 pt-5">
+      <div class="flex flex-col items-center gap-2">
+        <input
+          v-model="importName"
+          class="w-48 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-center text-sm text-slate-200 outline-none focus:border-slate-500"
+          placeholder="Nombre de la voz"
+        />
+        <button
+          class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-300 transition-all hover:border-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+          :disabled="isImporting"
+          @click="fileInput?.click()"
+        >
+          {{ isImporting ? 'Importando...' : 'Importar ZIP' }}
+        </button>
+        <input ref="fileInput" type="file" accept=".zip" class="hidden" :disabled="isImporting" @change="onFilePicked" />
+        <p v-if="importError" class="max-w-md text-center text-xs text-red-400">{{ importError }}</p>
+      </div>
+
+      <div v-if="importedVoices.length" class="mt-5">
+        <h2 class="mb-2 text-center text-xs font-bold tracking-wide text-slate-500 uppercase">Mis voces</h2>
+        <ul class="mx-auto flex max-w-sm flex-col gap-1.5">
+          <li
+            v-for="voice in importedVoices"
+            :key="voice.id"
+            class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900 px-3 py-2"
+          >
+            <input
+              class="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 py-0.5 text-sm font-semibold text-slate-300 outline-none focus:border-slate-600 focus:bg-slate-800"
+              :value="voice.name"
+              :aria-label="`Nombre de ${voice.name}`"
+              @blur="onRenameVoice(voice.id, $event)"
+            />
+            <span class="flex items-center gap-3">
+              <span class="text-xs text-slate-600">{{ voice.count }}/75</span>
+              <button
+                class="cursor-pointer text-xs font-semibold text-red-400 transition-colors hover:text-red-300"
+                :aria-label="`Eliminar ${voice.name}`"
+                @click="removeVoice(voice.id)"
+              >
+                Eliminar
+              </button>
+            </span>
+          </li>
+        </ul>
+      </div>
     </div>
   </div>
 </template>

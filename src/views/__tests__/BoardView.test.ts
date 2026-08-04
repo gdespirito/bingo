@@ -1,9 +1,13 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createUnhead, headSymbol } from '@unhead/vue'
 import BoardView from '../BoardView.vue'
 import { useBingoState } from '@/composables/useBingoState'
+import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
+import { useBingoAudio } from '@/composables/useBingoAudio'
+import { closeDb } from '@/composables/voiceStorage'
+import { buildVoiceZip, TOTAL_NUMBERS } from '@/composables/voiceZip'
 
 function createTestRouter() {
   return createRouter({
@@ -23,10 +27,32 @@ function mountBoardView() {
   })
 }
 
+// Es el único test del archivo que escribe en IndexedDB. Se limpia en un
+// afterEach (no al final del cuerpo del test) para que corra aunque un
+// expect falle antes de llegar ahí: resetForTests() solo limpia los refs en
+// memoria, no la base, así que sin este wipe() una voz importada en un test
+// que falla reaparecería en cualquier refresh() posterior.
+async function wipe() {
+  useVoiceLibrary().resetForTests()
+  closeDb()
+  await new Promise<void>((resolve) => {
+    const req = indexedDB.deleteDatabase('bingo-voices')
+    req.onsuccess = () => resolve()
+    req.onerror = () => resolve()
+    req.onblocked = () => resolve()
+  })
+}
+
 describe('BoardView', () => {
   beforeEach(() => {
     const { resetBoard } = useBingoState()
     resetBoard()
+  })
+
+  afterEach(async () => {
+    const { soundEnabled } = useBingoAudio()
+    soundEnabled.value = false
+    await wipe()
   })
 
   it('renders 75 number buttons', () => {
@@ -120,5 +146,23 @@ describe('BoardView', () => {
       .find((btn) => btn.text().includes('Reiniciar'))!
     await resetBtn.trigger('click')
     expect(calledNumbers.value.size).toBe(0)
+  })
+
+  it('agrupa las voces propias aparte de las de la app', async () => {
+    const clips = new Map<number, Blob>()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) {
+      clips.set(n, new Blob([`n${n}`], { type: 'audio/webm;codecs=opus' }))
+    }
+    await useVoiceLibrary().importZip(await buildVoiceZip(clips), 'Tía Marta')
+
+    // El selector solo se renderiza con el sonido encendido.
+    const { soundEnabled } = useBingoAudio()
+    soundEnabled.value = true
+
+    const wrapper = mountBoardView()
+    await flushPromises()
+
+    const groups = wrapper.findAll('optgroup')
+    expect(groups.map((g) => g.attributes('label'))).toEqual(['Voces de la app', 'Mis voces'])
   })
 })

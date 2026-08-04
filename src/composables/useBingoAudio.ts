@@ -1,9 +1,11 @@
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useVoiceLibrary } from './useVoiceLibrary'
 
-interface Speaker {
+export interface Speaker {
   id: string
   name: string
-  baseUrl: string
+  kind: 'remote' | 'local'
+  baseUrl?: string
 }
 
 const SOUND_KEY = 'bingo-sound-enabled'
@@ -11,19 +13,32 @@ const SPEAKER_KEY = 'bingo-speaker'
 
 const BASE_URL = 'https://storage.freshwork.dev/bingo'
 
-const speakers: Speaker[] = [
-  { id: 'cristian', name: 'Cristian', baseUrl: `${BASE_URL}/cristian` },
-  { id: 'camila', name: 'Camila', baseUrl: `${BASE_URL}/camila` },
-  { id: 'catalina', name: 'Catalina', baseUrl: `${BASE_URL}/catalina` },
-  { id: 'josefin', name: 'Josefin', baseUrl: `${BASE_URL}/josefin` },
-  { id: 'esperanza', name: 'Esperanza', baseUrl: `${BASE_URL}/esperanza` },
+// Las cinco voces que vienen con la app. Siguen fijas acá a propósito: son el
+// piso mínimo para que el juego suene aunque no haya red.
+export const remoteSpeakers: Speaker[] = [
+  { id: 'cristian', name: 'Cristian', kind: 'remote', baseUrl: `${BASE_URL}/cristian` },
+  { id: 'camila', name: 'Camila', kind: 'remote', baseUrl: `${BASE_URL}/camila` },
+  { id: 'catalina', name: 'Catalina', kind: 'remote', baseUrl: `${BASE_URL}/catalina` },
+  { id: 'josefin', name: 'Josefin', kind: 'remote', baseUrl: `${BASE_URL}/josefin` },
+  { id: 'esperanza', name: 'Esperanza', kind: 'remote', baseUrl: `${BASE_URL}/esperanza` },
 ]
+
+const library = useVoiceLibrary()
+
+const speakers = computed<Speaker[]>(() => [
+  ...remoteSpeakers,
+  ...library.localVoices.value
+    .filter((v) => v.complete)
+    .map((v) => ({ id: v.id, name: v.name, kind: 'local' as const })),
+])
 
 const soundEnabled = ref<boolean>(localStorage.getItem(SOUND_KEY) === 'true')
 // Una voz guardada que ya no existe dejaría el selector en blanco, así que se descarta.
+// Se valida solo contra remoteSpeakers al arrancar: las locales todavía no cargaron
+// desde IndexedDB en este punto.
 const storedSpeakerId = localStorage.getItem(SPEAKER_KEY)
 const selectedSpeakerId = ref<string>(
-  speakers.some((s) => s.id === storedSpeakerId) ? storedSpeakerId! : speakers[0]!.id,
+  storedSpeakerId && storedSpeakerId.length > 0 ? storedSpeakerId : remoteSpeakers[0]!.id,
 )
 const preloadProgress = ref(0)
 const isPreloading = ref(false)
@@ -33,18 +48,20 @@ const audioCache = new Map<string, HTMLAudioElement>()
 watch(soundEnabled, (v) => localStorage.setItem(SOUND_KEY, String(v)))
 watch(selectedSpeakerId, (v) => localStorage.setItem(SPEAKER_KEY, v))
 
-function getAudioUrl(speakerId: string, num: number): string {
-  const speaker = speakers.find((s) => s.id === speakerId)
-  return `${speaker?.baseUrl ?? speakers[0]!.baseUrl}/${num}.webm`
-}
-
-function loadAudio(speakerId: string, num: number): Promise<HTMLAudioElement> {
+async function loadAudio(speakerId: string, num: number): Promise<HTMLAudioElement | null> {
   const key = `${speakerId}:${num}`
   const cached = audioCache.get(key)
-  if (cached) return Promise.resolve(cached)
+  if (cached) return cached
+
+  const speaker = speakers.value.find((s) => s.id === speakerId)
+  const src =
+    speaker?.kind === 'local'
+      ? await library.getClipUrl(speakerId, num)
+      : `${speaker?.baseUrl ?? remoteSpeakers[0]!.baseUrl}/${num}.webm`
+  if (!src) return null
 
   return new Promise((resolve) => {
-    const audio = new Audio(getAudioUrl(speakerId, num))
+    const audio = new Audio(src)
     audio.preload = 'auto'
     audio.addEventListener('canplaythrough', () => {
       audioCache.set(key, audio)
@@ -61,14 +78,20 @@ function loadAudio(speakerId: string, num: number): Promise<HTMLAudioElement> {
 
 async function preloadAll() {
   if (isPreloading.value) return
+  const id = selectedSpeakerId.value
+  if (speakers.value.find((s) => s.id === id)?.kind === 'local') {
+    // Ya están en disco: no hay nada que descargar.
+    preloadProgress.value = 75
+    return
+  }
+
   isPreloading.value = true
   preloadProgress.value = 0
-  const id = selectedSpeakerId.value
 
   const batch = 10
   for (let start = 1; start <= 75; start += batch) {
     const end = Math.min(start + batch - 1, 75)
-    const promises: Promise<HTMLAudioElement>[] = []
+    const promises: Promise<HTMLAudioElement | null>[] = []
     for (let n = start; n <= end; n++) promises.push(loadAudio(id, n))
     await Promise.all(promises)
     preloadProgress.value = end
@@ -85,20 +108,22 @@ function toggleSound() {
 }
 
 function setSpeaker(id: string) {
+  if (!speakers.value.some((s) => s.id === id)) return
   selectedSpeakerId.value = id
   if (soundEnabled.value) preloadAll()
 }
 
 async function playNumber(num: number) {
   if (!soundEnabled.value) return
-  const id = selectedSpeakerId.value
-  const audio = await loadAudio(id, num)
+  const audio = await loadAudio(selectedSpeakerId.value, num)
+  if (!audio) return
   audio.currentTime = 0
   audio.play().catch(() => {})
 }
 
 // Auto-preload on first use if enabled
 if (soundEnabled.value) preloadAll()
+void library.refresh()
 
 export function useBingoAudio() {
   return {

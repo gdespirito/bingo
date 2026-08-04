@@ -1,5 +1,8 @@
 import { createApp } from 'vue'
-import { createUnhead, headSymbol } from '@unhead/vue'
+// `createHead` de `/client` es el que además escribe los cambios en el DOM.
+// Con `createUnhead` del core, `useHead` registra las etiquetas pero nadie las
+// aplica, y el `<head>` se queda en el de la primera carga al navegar.
+import { createHead } from '@unhead/vue/client'
 import kilden from 'kilden'
 import App from './App.vue'
 import router from './router'
@@ -11,9 +14,8 @@ kilden.init('wk_TAh2R6ZhOHjv1Brztzbo4pNj6d3OB4R0pq5tLeS2', {
 })
 
 const app = createApp(App)
-const head = createUnhead()
 
 app.use(router)
-app.provide(headSymbol, head)
+app.use(createHead())
 
 app.mount('#app')

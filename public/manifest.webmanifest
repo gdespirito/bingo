@@ -1,0 +1,33 @@
+{
+  "name": "Bingoo — Bingo Online Gratis",
+  "short_name": "Bingoo",
+  "description": "Tablero de bingo online gratis con 75 números, voz que canta las bolitas y generador de cartones para imprimir.",
+  "lang": "es",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "categories": ["games", "entertainment", "utilities"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Generar cartones",
+      "short_name": "Cartones",
+      "description": "Genera cartones de bingo listos para imprimir",
+      "url": "/generar"
+    },
+    {
+      "name": "Mis cartones",
+      "short_name": "Mis cartones",
+      "description": "Sigue tus cartones guardados",
+      "url": "/cartones"
+    }
+  ]
+}

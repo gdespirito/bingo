@@ -3,10 +3,16 @@ import { ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useBingoState } from '@/composables/useBingoState'
 import { track } from '@/analytics'
+import { useRouteSeo } from '@/seo/useRouteSeo'
+import SeoContent from '@/components/SeoContent.vue'
 import type { GameMode } from '@/composables/useBingoState'
 
 const route = useRoute()
 const { activeGameMode, gameModes, setGameMode } = useBingoState()
+
+// Una sola fuente de metadata para todas las rutas: así ninguna vista nueva
+// queda sin title, canonical, Open Graph ni JSON-LD.
+useRouteSeo(() => route.name as string | undefined)
 
 const copied = ref(false)
 
@@ -52,15 +58,20 @@ async function share() {
   <div class="mx-auto max-w-[900px] p-2 sm:p-4 font-[Inter,system-ui,sans-serif]">
     <header class="mb-6 text-center">
       <div class="relative mb-3 flex items-center justify-center">
-        <h1 class="text-4xl font-black tracking-[0.3em] sm:text-5xl">
+        <!-- Logo de marca: el `h1` de cada página vive en su bloque de contenido,
+             que sí es único por ruta. -->
+        <div class="text-4xl font-black tracking-[0.3em] sm:text-5xl">
           <router-link
             to="/"
+            aria-label="Bingoo — inicio"
             class="bg-gradient-to-br from-[#e74c3c] via-[#2ecc71] to-[#9b59b6] bg-clip-text text-transparent no-underline"
           >
             BINGO
           </router-link>
-        </h1>
+        </div>
         <button
+          type="button"
+          aria-label="Compartir Bingoo"
           class="absolute right-0 flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all"
           :class="copied
             ? 'bg-emerald-600 text-white'
@@ -79,7 +90,7 @@ async function share() {
         </button>
       </div>
 
-      <nav class="inline-flex gap-1.5 rounded-xl bg-slate-900 p-1">
+      <nav aria-label="Secciones de Bingoo" class="inline-flex gap-1.5 rounded-xl bg-slate-900 p-1">
         <router-link
           to="/"
           class="rounded-lg px-5 py-2 text-sm font-semibold text-slate-500 transition-all hover:text-slate-300"
@@ -142,6 +153,23 @@ async function share() {
 
     <main>
       <router-view />
+      <SeoContent :route-name="(route.name as string)" />
     </main>
+
+    <footer class="mt-12 border-t border-slate-800/70 pt-6 pb-8 text-center text-xs text-slate-600">
+      <nav aria-label="Enlaces del pie" class="mb-3 flex flex-wrap justify-center gap-x-4 gap-y-1">
+        <router-link to="/" class="transition-colors hover:text-slate-400">Bingo online</router-link>
+        <router-link to="/generar" class="transition-colors hover:text-slate-400">
+          Cartones para imprimir
+        </router-link>
+        <router-link to="/cartones" class="transition-colors hover:text-slate-400">
+          Mis cartones
+        </router-link>
+        <router-link to="/grabar" class="transition-colors hover:text-slate-400">
+          Grabar audio
+        </router-link>
+      </nav>
+      <p>Bingoo — tablero de bingo online gratis, sin registro y en español.</p>
+    </footer>
   </div>
 </template>

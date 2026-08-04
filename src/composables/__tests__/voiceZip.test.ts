@@ -81,4 +81,12 @@ describe('voiceZip', () => {
     const zip = await zipOf([])
     await expect(parseVoiceZip(zip)).rejects.toMatchObject({ missing: expect.arrayContaining([1, 75]) })
   })
+
+  it('los clips importados tienen tipo MIME audio/webm;codecs=opus para compatibilidad con Safari', async () => {
+    const zip = await buildVoiceZip(fullClips())
+    const parsed = await parseVoiceZip(zip)
+    expect(parsed.get(1)!.type).toBe('audio/webm;codecs=opus')
+    expect(parsed.get(50)!.type).toBe('audio/webm;codecs=opus')
+    expect(parsed.get(75)!.type).toBe('audio/webm;codecs=opus')
+  })
 })

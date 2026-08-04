@@ -22,6 +22,9 @@ function numberFromEntry(path: string): number | null {
 
 export async function parseVoiceZip(file: Blob): Promise<Map<number, Blob>> {
   const JSZip = (await import('jszip')).default
+  // Convert to ArrayBuffer before passing to jszip: happy-dom's FileReader does not
+  // recognize the node:buffer Blob that setup.ts injects, so we convert here to avoid
+  // "Failed to execute 'readAsArrayBuffer' on 'FileReader'" errors in the test environment.
   const buffer = await file.arrayBuffer()
   const zip = await JSZip.loadAsync(buffer)
 
@@ -30,7 +33,12 @@ export async function parseVoiceZip(file: Blob): Promise<Map<number, Blob>> {
   for (const entry of entries) {
     const n = numberFromEntry(entry.name)
     if (n === null) continue
-    clips.set(n, await entry.async('blob'))
+    // Re-wrap with correct MIME type: jszip's entry.async('blob') creates a Blob with
+    // type: '', but Safari is strict with object URLs lacking a type, so we restore
+    // the correct audio/webm;codecs=opus type to ensure playback on iOS.
+    const rawBlob = await entry.async('blob')
+    const typedBlob = new Blob([rawBlob], { type: 'audio/webm;codecs=opus' })
+    clips.set(n, typedBlob)
   }
 
   const missing: number[] = []
@@ -52,6 +60,8 @@ export async function buildVoiceZip(
   const entries = Array.from(clips.entries()).sort((a, b) => a[0] - b[0])
   for (let i = 0; i < entries.length; i++) {
     const [num, blob] = entries[i]!
+    // Convert to ArrayBuffer before passing to jszip to avoid FileReader compatibility
+    // issues in the test environment (see comment in parseVoiceZip).
     const buffer = await blob.arrayBuffer()
     zip.file(`${num}.webm`, buffer)
     onProgress?.(Math.round(((i + 1) / entries.length) * 80))

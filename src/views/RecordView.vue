@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useHead } from '@unhead/vue'
 import { useAudioRecorder } from '@/composables/useAudioRecorder'
+import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
+import { DRAFT_VOICE_ID } from '@/composables/voiceStorage'
+import { IncompleteVoiceZipError } from '@/composables/voiceZip'
 
 useHead({
   title: 'Graba el Audio para tu Bingo | Bingoo',
@@ -19,6 +23,7 @@ const {
   currentNumber,
   status,
   exportProgress,
+  storageError,
   recordedCount,
   toggleRecording,
   goToNumber,
@@ -26,6 +31,43 @@ const {
   deleteRecording,
   exportZip,
 } = useAudioRecorder()
+
+const { localVoices, importZip, removeVoice, renameVoice } = useVoiceLibrary()
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const importError = ref('')
+const importName = ref('')
+
+const draftVoice = computed(() => localVoices.value.find((v) => v.isDraft) ?? null)
+const importedVoices = computed(() => localVoices.value.filter((v) => !v.isDraft))
+
+function formatMissing(missing: number[]): string {
+  const shown = missing.slice(0, 10).join(', ')
+  return missing.length > 10 ? `${shown} y ${missing.length - 10} más` : shown
+}
+
+async function onFilePicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  importError.value = ''
+  try {
+    await importZip(file, importName.value.trim() || 'Voz importada')
+    importName.value = ''
+  } catch (e) {
+    importError.value =
+      e instanceof IncompleteVoiceZipError
+        ? `Al ZIP le faltan los números: ${formatMissing(e.missing)}`
+        : 'No se pudo leer el ZIP. ¿Seguro que es un archivo de voz del bingo?'
+  }
+}
+
+async function onRenameDraft(event: Event) {
+  const value = (event.target as HTMLInputElement).value.trim()
+  if (value) await renameVoice(DRAFT_VOICE_ID, value)
+}
 
 function getNumbers(start: number, end: number): number[] {
   const nums: number[] = []
@@ -96,6 +138,13 @@ function getNumbers(start: number, end: number): number[] {
       </div>
     </div>
 
+    <p
+      v-if="storageError"
+      class="mb-3 rounded-lg border border-red-900 bg-red-950/40 px-3 py-2 text-center text-xs text-red-300"
+    >
+      {{ storageError }}
+    </p>
+
     <!-- Progress grid -->
     <div class="mb-4 grid grid-cols-5 gap-1 sm:gap-1.5">
       <div v-for="col in columns" :key="col.letter" class="flex flex-col gap-0.5 sm:gap-1">
@@ -132,6 +181,57 @@ function getNumbers(start: number, end: number): number[] {
       >
         Exportar ZIP ({{ recordedCount }}/75)
       </button>
+    </div>
+
+    <!-- Nombre del borrador -->
+    <div v-if="draftVoice" class="mt-4 flex flex-col items-center gap-1">
+      <label class="text-xs font-semibold text-slate-500">Nombre de tu voz</label>
+      <input
+        class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-center text-sm text-slate-200 outline-none focus:border-slate-500"
+        :value="draftVoice.name"
+        placeholder="Mi voz"
+        @blur="onRenameDraft"
+      />
+    </div>
+
+    <p class="mt-3 text-center text-xs text-slate-600">
+      Guarda el ZIP para respaldar tu voz o importarla en otro dispositivo.
+    </p>
+
+    <!-- Importar -->
+    <div class="mt-6 border-t border-slate-800 pt-5">
+      <div class="flex flex-col items-center gap-2">
+        <button
+          class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-300 transition-all hover:border-slate-600 hover:text-white"
+          @click="fileInput?.click()"
+        >
+          Importar ZIP
+        </button>
+        <input ref="fileInput" type="file" accept=".zip" class="hidden" @change="onFilePicked" />
+        <p v-if="importError" class="max-w-md text-center text-xs text-red-400">{{ importError }}</p>
+      </div>
+
+      <div v-if="importedVoices.length" class="mt-5">
+        <h2 class="mb-2 text-center text-xs font-bold tracking-wide text-slate-500 uppercase">Mis voces</h2>
+        <ul class="mx-auto flex max-w-sm flex-col gap-1.5">
+          <li
+            v-for="voice in importedVoices"
+            :key="voice.id"
+            class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900 px-3 py-2"
+          >
+            <span class="text-sm font-semibold text-slate-300">{{ voice.name }}</span>
+            <span class="flex items-center gap-3">
+              <span class="text-xs text-slate-600">{{ voice.count }}/75</span>
+              <button
+                class="cursor-pointer text-xs font-semibold text-red-400 transition-colors hover:text-red-300"
+                @click="removeVoice(voice.id)"
+              >
+                Eliminar
+              </button>
+            </span>
+          </li>
+        </ul>
+      </div>
     </div>
   </div>
 </template>

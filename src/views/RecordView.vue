@@ -69,6 +69,11 @@ async function onRenameDraft(event: Event) {
   if (value) await renameVoice(DRAFT_VOICE_ID, value)
 }
 
+async function onRenameVoice(voiceId: string, event: Event) {
+  const value = (event.target as HTMLInputElement).value.trim()
+  if (value) await renameVoice(voiceId, value)
+}
+
 function getNumbers(start: number, end: number): number[] {
   const nums: number[] = []
   for (let i = start; i <= end; i++) nums.push(i)
@@ -201,6 +206,11 @@ function getNumbers(start: number, end: number): number[] {
     <!-- Importar -->
     <div class="mt-6 border-t border-slate-800 pt-5">
       <div class="flex flex-col items-center gap-2">
+        <input
+          v-model="importName"
+          class="w-48 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-center text-sm text-slate-200 outline-none focus:border-slate-500"
+          placeholder="Nombre de la voz"
+        />
         <button
           class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-300 transition-all hover:border-slate-600 hover:text-white"
           @click="fileInput?.click()"
@@ -219,11 +229,16 @@ function getNumbers(start: number, end: number): number[] {
             :key="voice.id"
             class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900 px-3 py-2"
           >
-            <span class="text-sm font-semibold text-slate-300">{{ voice.name }}</span>
+            <input
+              class="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 py-0.5 text-sm font-semibold text-slate-300 outline-none focus:border-slate-600 focus:bg-slate-800"
+              :value="voice.name"
+              @blur="onRenameVoice(voice.id, $event)"
+            />
             <span class="flex items-center gap-3">
               <span class="text-xs text-slate-600">{{ voice.count }}/75</span>
               <button
                 class="cursor-pointer text-xs font-semibold text-red-400 transition-colors hover:text-red-300"
+                :aria-label="`Eliminar ${voice.name}`"
                 @click="removeVoice(voice.id)"
               >
                 Eliminar

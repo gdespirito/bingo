@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createUnhead, headSymbol } from '@unhead/vue'
 import BoardView from '../BoardView.vue'
 import { useBingoState } from '@/composables/useBingoState'
+import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
+import { useBingoAudio } from '@/composables/useBingoAudio'
+import { buildVoiceZip, TOTAL_NUMBERS } from '@/composables/voiceZip'
 
 function createTestRouter() {
   return createRouter({
@@ -120,5 +123,26 @@ describe('BoardView', () => {
       .find((btn) => btn.text().includes('Reiniciar'))!
     await resetBtn.trigger('click')
     expect(calledNumbers.value.size).toBe(0)
+  })
+
+  it('agrupa las voces propias aparte de las de la app', async () => {
+    const clips = new Map<number, Blob>()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) {
+      clips.set(n, new Blob([`n${n}`], { type: 'audio/webm;codecs=opus' }))
+    }
+    await useVoiceLibrary().importZip(await buildVoiceZip(clips), 'Tía Marta')
+
+    // El selector solo se renderiza con el sonido encendido.
+    const { soundEnabled } = useBingoAudio()
+    soundEnabled.value = true
+
+    const wrapper = mountBoardView()
+    await flushPromises()
+
+    const groups = wrapper.findAll('optgroup')
+    expect(groups.map((g) => g.attributes('label'))).toEqual(['Voces de la app', 'Mis voces'])
+
+    soundEnabled.value = false
+    useVoiceLibrary().resetForTests()
   })
 })

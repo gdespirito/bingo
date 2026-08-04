@@ -228,7 +228,16 @@ function drawRandomNumber() {
           :value="selectedSpeakerId"
           @change="setSpeaker(($event.target as HTMLSelectElement).value)"
         >
-          <option v-for="s in speakers" :key="s.id" :value="s.id">{{ s.name }}</option>
+          <optgroup label="Voces de la app">
+            <option v-for="s in speakers.filter((v) => v.kind === 'remote')" :key="s.id" :value="s.id">
+              {{ s.name }}
+            </option>
+          </optgroup>
+          <optgroup v-if="speakers.some((v) => v.kind === 'local')" label="Mis voces">
+            <option v-for="s in speakers.filter((v) => v.kind === 'local')" :key="s.id" :value="s.id">
+              {{ s.name }}
+            </option>
+          </optgroup>
         </select>
         <button
           v-if="lastCalled"

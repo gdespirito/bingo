@@ -28,7 +28,10 @@ function openDb(): Promise<IDBDatabase> {
       }
     }
     req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    req.onerror = () => {
+      dbPromise = null
+      reject(req.error)
+    }
   })
   return dbPromise
 }
@@ -51,8 +54,24 @@ function tx<T>(
       new Promise<T>((resolve, reject) => {
         const transaction = db.transaction(store, mode)
         const req = run(transaction.objectStore(store))
-        req.onsuccess = () => resolve(req.result)
+        // No se resuelve en req.onsuccess: esa request puede "tener éxito"
+        // (queda en req.result) y la transacción abortar recién después, al
+        // comprometerse — típico cuando la cuota se agota al hacer commit de
+        // un blob grande en Chrome. Como una Promise solo se asienta una vez,
+        // resolver ahí sería irreversible aunque después llegue el abort. Se
+        // guarda el resultado y se resuelve en transaction.oncomplete, que
+        // solo dispara si la transacción comprometió de verdad.
+        let result: T
+        req.onsuccess = () => {
+          result = req.result
+        }
         req.onerror = () => reject(req.error)
+        transaction.oncomplete = () => resolve(result)
+        // Si la transacción aborta (por la request en sí, o al comprometerse)
+        // sin este handler la promesa nunca se asienta: en lectura, hydrate()
+        // quedaría colgado para siempre mostrando 0/75.
+        transaction.onabort = () => reject(transaction.error)
+        transaction.onerror = () => reject(transaction.error)
       }),
   )
 }

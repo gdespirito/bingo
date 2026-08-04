@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   DRAFT_VOICE_ID,
   putClip,
@@ -90,5 +90,86 @@ describe('voiceStorage', () => {
     expect(await getVoice('v1')).toBeNull()
     expect(await listClipNumbers('v1')).toEqual([])
     expect(await listClipNumbers('v2')).toEqual([1])
+  })
+
+  describe('abort de la transacción', () => {
+    // En Chrome, cuando la cuota se agota al comprometer una transacción de
+    // escritura con blobs grandes, la request individual ya disparó
+    // 'success' (su resultado quedó en req.result) y la transacción aborta
+    // recién después, al hacer commit. Se reproduce acá enganchando un
+    // segundo listener de 'success' sobre IDBObjectStore.prototype.put que
+    // aborta la transacción apenas la request "tiene éxito" — el mismo
+    // patrón temporal, aunque la causa real (cuota) no se pueda simular con
+    // fake-indexeddb.
+    it('putClip no resuelve con éxito si la transacción aborta después de que la request ya tuvo éxito', async () => {
+      const originalPut = IDBObjectStore.prototype.put
+      const spy = vi
+        .spyOn(IDBObjectStore.prototype, 'put')
+        .mockImplementationOnce(function (this: IDBObjectStore, ...args: Parameters<typeof originalPut>) {
+          const req = originalPut.apply(this, args)
+          req.addEventListener('success', () => req.transaction!.abort())
+          return req
+        })
+
+      // transaction.abort() explícito no setea transaction.error (queda
+      // null), a diferencia de un abort real por cuota agotada. Lo que
+      // importa acá es que la promesa rechace en vez de resolver.
+      try {
+        await expect(putClip(DRAFT_VOICE_ID, 9, blobFor('nueve'))).rejects.toBeDefined()
+      } finally {
+        spy.mockRestore()
+      }
+
+      // El clip no quedó guardado: si hubiera resuelto en éxito (bug viejo),
+      // el número 9 aparecería marcado como grabado sin estarlo de verdad.
+      expect(await getClip(DRAFT_VOICE_ID, 9)).toBeNull()
+    })
+
+    it('una lectura no resuelve con éxito si la transacción aborta después de que la request ya tuvo éxito', async () => {
+      await putClip(DRAFT_VOICE_ID, 9, blobFor('nueve'))
+
+      const originalGet = IDBObjectStore.prototype.get
+      const spy = vi
+        .spyOn(IDBObjectStore.prototype, 'get')
+        .mockImplementationOnce(function (this: IDBObjectStore, ...args: Parameters<typeof originalGet>) {
+          const req = originalGet.apply(this, args)
+          req.addEventListener('success', () => req.transaction!.abort())
+          return req
+        })
+
+      try {
+        await expect(getClip(DRAFT_VOICE_ID, 9)).rejects.toBeDefined()
+      } finally {
+        spy.mockRestore()
+      }
+    })
+  })
+
+  describe('openDb', () => {
+    it('no cachea la promesa si el open falla: un fallo transitorio no deja indexeddb muerto para el resto de la sesión', async () => {
+      const realOpen = indexedDB.open.bind(indexedDB)
+      const openSpy = vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+        const fakeReq = {
+          onupgradeneeded: null,
+          onsuccess: null,
+          onerror: null as (() => void) | null,
+          error: new DOMException('boom', 'UnknownError'),
+        } as unknown as IDBOpenDBRequest
+        queueMicrotask(() => fakeReq.onerror?.(new Event('error') as never))
+        return fakeReq
+      })
+
+      try {
+        await expect(putClip(DRAFT_VOICE_ID, 1, blobFor('uno'))).rejects.toBeTruthy()
+
+        // Si openDb() hubiera cacheado la promesa rechazada, este segundo
+        // intento (que sí abre la base real) también fallaría para siempre.
+        openSpy.mockImplementation((...args) => realOpen(...args))
+        await putClip(DRAFT_VOICE_ID, 1, blobFor('uno'))
+        expect(await getClip(DRAFT_VOICE_ID, 1)).not.toBeNull()
+      } finally {
+        openSpy.mockRestore()
+      }
+    })
   })
 })

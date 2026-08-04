@@ -43,6 +43,19 @@ function revokeVoiceUrls(voiceId: string): void {
   }
 }
 
+// Único punto que invalida la url cacheada de un clip puntual. urlCache tiene
+// varios sitios de mutación; un cuarto que olvide revocar reintroduce el bug
+// de audio rancio (el juego seguiría sonando la toma vieja después de
+// regrabar o borrar un clip).
+function revokeClipUrl(voiceId: string, number: number): void {
+  const key = urlKey(voiceId, number)
+  const stale = urlCache.get(key)
+  if (stale) {
+    URL.revokeObjectURL(stale)
+    urlCache.delete(key)
+  }
+}
+
 async function toLocalVoice(voice: StoredVoice): Promise<LocalVoice> {
   const numbers = await listClipNumbers(voice.id)
   return {
@@ -92,23 +105,13 @@ async function ensureDraftVoice(): Promise<void> {
 async function saveDraftClip(number: number, blob: Blob): Promise<void> {
   await ensureDraftVoice()
   await putClip(DRAFT_VOICE_ID, number, blob)
-  const key = urlKey(DRAFT_VOICE_ID, number)
-  const stale = urlCache.get(key)
-  if (stale) {
-    URL.revokeObjectURL(stale)
-    urlCache.delete(key)
-  }
+  revokeClipUrl(DRAFT_VOICE_ID, number)
   await refresh()
 }
 
 async function deleteDraftClip(number: number): Promise<void> {
   await deleteClip(DRAFT_VOICE_ID, number)
-  const key = urlKey(DRAFT_VOICE_ID, number)
-  const stale = urlCache.get(key)
-  if (stale) {
-    URL.revokeObjectURL(stale)
-    urlCache.delete(key)
-  }
+  revokeClipUrl(DRAFT_VOICE_ID, number)
   await refresh()
 }
 
@@ -137,7 +140,15 @@ async function importZip(file: Blob, name: string): Promise<string> {
   try {
     for (const [number, blob] of clips) await putClip(id, number, blob)
   } catch (err) {
-    await deleteVoice(id)
+    // La limpieza es best-effort: si deleteVoice también falla (p. ej. la
+    // misma cuota que hizo fallar putClip), su rechazo no puede reemplazar
+    // al error original — si no, un fallo de cuota terminaba mostrándose
+    // como "ZIP inválido" en RecordView, que es el error equivocado.
+    try {
+      await deleteVoice(id)
+    } catch {
+      // ignorado a propósito: se prioriza el error original
+    }
     throw err
   }
 

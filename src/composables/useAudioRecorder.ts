@@ -16,7 +16,6 @@ export function useAudioRecorder() {
   const storageError = ref('')
 
   let mediaRecorder: MediaRecorder | null = null
-  let recordingChunks: Blob[] = []
   let stream: MediaStream | null = null
 
   const recordedCount = computed(() => recordings.value.size)
@@ -34,28 +33,32 @@ export function useAudioRecorder() {
   async function startRecording() {
     if (status.value !== 'idle') return
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' })
-      recordingChunks = []
-      // Se captura el número objetivo acá, cuando arranca la grabación, y no
-      // dentro de onstop: el evento `stop` llega de forma asíncrona, y para
-      // entonces status ya volvió a 'idle' (stopRecording lo setea de forma
-      // síncrona), así que el usuario puede haber tocado otro número del grid
-      // en esa ventana. Leer currentNumber.value en onstop guardaría el clip
-      // bajo el número equivocado.
+      const localStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = localStream
+      const recorder = new MediaRecorder(localStream, { mimeType: 'audio/webm;codecs=opus' })
+      mediaRecorder = recorder
+      // `localStream`, `chunks` y `target` se capturan acá, cuando arranca la
+      // grabación, y no se leen de las variables de closure compartidas
+      // (`stream`, `recordingChunks`, `currentNumber`) dentro de los handlers:
+      // si el usuario detiene y vuelve a grabar antes de que llegue el evento
+      // `stop` (asíncrono, tarda mientras el encoder opus hace flush),
+      // startRecording ya reasignó esas variables para el ciclo nuevo. Sin
+      // esta captura, el onstop viejo construiría el blob desde el array
+      // vacío del ciclo nuevo y mataría el stream de la grabación en curso.
+      const chunks: Blob[] = []
       const target = currentNumber.value
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) recordingChunks.push(e.data)
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data)
       }
-      mediaRecorder.onstop = () => {
-        const blob = new Blob(recordingChunks, { type: 'audio/webm;codecs=opus' })
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'audio/webm;codecs=opus' })
 
-        stream?.getTracks().forEach((t) => t.stop())
-        stream = null
+        localStream.getTracks().forEach((t) => t.stop())
+        if (stream === localStream) stream = null
 
         void persistClip(target, blob)
       }
-      mediaRecorder.start()
+      recorder.start()
       status.value = 'recording'
     } catch {
       stream?.getTracks().forEach((t) => t.stop())
@@ -130,18 +133,28 @@ export function useAudioRecorder() {
     status.value = 'exporting'
     exportProgress.value = 0
 
-    const content = await library.exportVoiceZip(DRAFT_VOICE_ID, (p) => {
-      exportProgress.value = p
-    })
+    // Si exportVoiceZip rechaza (justo lo esperable cuando IndexedDB ya está
+    // fallando, o sea cuando exportar es más urgente) el finally es lo único
+    // que evita que status quede en 'exporting' para siempre: sin él, el
+    // botón de exportar queda deshabilitado y toggleRecording inerte, y solo
+    // se sale recargando la página.
+    try {
+      const content = await library.exportVoiceZip(DRAFT_VOICE_ID, (p) => {
+        exportProgress.value = p
+      })
 
-    const url = URL.createObjectURL(content)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'bingo-audio.zip'
-    a.click()
-    URL.revokeObjectURL(url)
-
-    status.value = 'idle'
+      const url = URL.createObjectURL(content)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'bingo-audio.zip'
+      a.click()
+      URL.revokeObjectURL(url)
+      storageError.value = ''
+    } catch {
+      storageError.value = 'No se pudo exportar el ZIP. Intenta de nuevo.'
+    } finally {
+      status.value = 'idle'
+    }
   }
 
   function isInputFocused(): boolean {
@@ -158,7 +171,14 @@ export function useAudioRecorder() {
 
   onMounted(() => {
     window.addEventListener('keydown', onKeyDown)
-    void hydrate()
+    // Sin el .catch, un fallo acá es una unhandled rejection: /grabar muestra
+    // "0 / 75 grabados" con el grid vacío aunque las 75 grabaciones existan
+    // en disco, y como recordedCount === 0 el botón de exportar queda
+    // deshabilitado — al usuario no le queda ninguna acción.
+    hydrate().catch(() => {
+      storageError.value =
+        'No se pudieron cargar tus grabaciones guardadas. Recarga la página; si el problema sigue, tu navegador puede estar bloqueando el almacenamiento.'
+    })
   })
 
   onUnmounted(() => {

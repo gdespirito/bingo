@@ -12,6 +12,7 @@ const { control } = vi.hoisted(() => ({
     putClip: null as unknown as typeof import('../voiceStorage').putClip,
     listVoices: null as unknown as typeof import('../voiceStorage').listVoices,
     listClipNumbers: null as unknown as typeof import('../voiceStorage').listClipNumbers,
+    deleteVoice: null as unknown as typeof import('../voiceStorage').deleteVoice,
   },
 }))
 
@@ -20,11 +21,13 @@ vi.mock('../voiceStorage', async (importOriginal) => {
   control.putClip = actual.putClip
   control.listVoices = actual.listVoices
   control.listClipNumbers = actual.listClipNumbers
+  control.deleteVoice = actual.deleteVoice
   return {
     ...actual,
     putClip: (voiceId: string, number: number, blob: Blob) => control.putClip(voiceId, number, blob),
     listVoices: () => control.listVoices(),
     listClipNumbers: (voiceId: string) => control.listClipNumbers(voiceId),
+    deleteVoice: (id: string) => control.deleteVoice(id),
   }
 })
 
@@ -198,6 +201,30 @@ describe('useVoiceLibrary', () => {
 
     expect(lib.localVoices.value).toEqual([])
     expect(await listVoices()).toEqual([])
+  })
+
+  it('si la limpieza de deleteVoice también falla, importZip rechaza con el error original (no con el de la limpieza)', async () => {
+    const lib = useVoiceLibrary()
+    const realPutClip = control.putClip
+    const realDeleteVoice = control.deleteVoice
+    let calls = 0
+    control.putClip = async (voiceId, number, blob) => {
+      calls++
+      if (calls === 40) throw new Error('QuotaExceededError')
+      return realPutClip(voiceId, number, blob)
+    }
+    // La misma cuota que hizo fallar putClip probablemente también hace
+    // fallar la limpieza (deleteVoice también escribe en IndexedDB).
+    control.deleteVoice = async () => {
+      throw new Error('la limpieza también falló')
+    }
+
+    try {
+      await expect(lib.importZip(await fullZip(), 'Falla')).rejects.toThrow('QuotaExceededError')
+    } finally {
+      control.putClip = realPutClip
+      control.deleteVoice = realDeleteVoice
+    }
   })
 
   it('gana el refresh que empezó último, aunque termine antes que uno anterior', async () => {

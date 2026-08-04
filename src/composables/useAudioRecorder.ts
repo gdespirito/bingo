@@ -1,7 +1,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useVoiceLibrary } from './useVoiceLibrary'
 import { DRAFT_VOICE_ID } from './voiceStorage'
-import { TOTAL_NUMBERS, buildVoiceZip } from './voiceZip'
+import { TOTAL_NUMBERS } from './voiceZip'
 
 export interface Recording {
   url: string
@@ -37,12 +37,18 @@ export function useAudioRecorder() {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' })
       recordingChunks = []
+      // Se captura el número objetivo acá, cuando arranca la grabación, y no
+      // dentro de onstop: el evento `stop` llega de forma asíncrona, y para
+      // entonces status ya volvió a 'idle' (stopRecording lo setea de forma
+      // síncrona), así que el usuario puede haber tocado otro número del grid
+      // en esa ventana. Leer currentNumber.value en onstop guardaría el clip
+      // bajo el número equivocado.
+      const target = currentNumber.value
       mediaRecorder.ondataavailable = (e) => {
         if (e.data.size > 0) recordingChunks.push(e.data)
       }
       mediaRecorder.onstop = () => {
         const blob = new Blob(recordingChunks, { type: 'audio/webm;codecs=opus' })
-        const target = currentNumber.value
 
         stream?.getTracks().forEach((t) => t.stop())
         stream = null
@@ -52,6 +58,8 @@ export function useAudioRecorder() {
       mediaRecorder.start()
       status.value = 'recording'
     } catch {
+      stream?.getTracks().forEach((t) => t.stop())
+      stream = null
       status.value = 'idle'
     }
   }

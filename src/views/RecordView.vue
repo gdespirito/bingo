@@ -4,7 +4,7 @@ import { useHead } from '@unhead/vue'
 import { useAudioRecorder } from '@/composables/useAudioRecorder'
 import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
 import { DRAFT_VOICE_ID } from '@/composables/voiceStorage'
-import { IncompleteVoiceZipError } from '@/composables/voiceZip'
+import { IncompleteVoiceZipError, TOTAL_NUMBERS } from '@/composables/voiceZip'
 
 useHead({
   title: 'Graba el Audio para tu Bingo | Bingoo',
@@ -37,6 +37,10 @@ const { localVoices, importZip, removeVoice, renameVoice } = useVoiceLibrary()
 const fileInput = ref<HTMLInputElement | null>(null)
 const importError = ref('')
 const importName = ref('')
+// Importar 75 clips toma segundos: sin este flag el botón sigue habilitado,
+// un segundo clic dispara importZip() de nuevo (genera un id nuevo por
+// llamada) y quedan dos voces duplicadas con el mismo nombre.
+const isImporting = ref(false)
 
 const draftVoice = computed(() => localVoices.value.find((v) => v.isDraft) ?? null)
 const importedVoices = computed(() => localVoices.value.filter((v) => !v.isDraft))
@@ -46,32 +50,64 @@ function formatMissing(missing: number[]): string {
   return missing.length > 10 ? `${shown} y ${missing.length - 10} más` : shown
 }
 
+// En Chrome, cuando IndexedDB no puede escribir más, la transacción aborta
+// con un DOMException llamado 'QuotaExceededError'. Sin distinguirlo del
+// resto, un ZIP perfectamente válido que no entra por falta de espacio
+// terminaba mostrando "¿Seguro que es un archivo de voz del bingo?", que es
+// el mensaje equivocado.
+function isQuotaError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'QuotaExceededError'
+}
+
 async function onFilePicked(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
+  if (!file || isImporting.value) return
 
   importError.value = ''
+  isImporting.value = true
   try {
     await importZip(file, importName.value.trim() || 'Voz importada')
     importName.value = ''
   } catch (e) {
-    importError.value =
-      e instanceof IncompleteVoiceZipError
-        ? `Al ZIP le faltan los números: ${formatMissing(e.missing)}`
-        : 'No se pudo leer el ZIP. ¿Seguro que es un archivo de voz del bingo?'
+    if (e instanceof IncompleteVoiceZipError) {
+      importError.value =
+        e.missing.length === TOTAL_NUMBERS
+          ? 'Ese ZIP no tiene ningún audio del bingo. ¿Seguro que es el archivo correcto?'
+          : `Al ZIP le faltan los números: ${formatMissing(e.missing)}`
+    } else if (isQuotaError(e)) {
+      importError.value =
+        'No hay espacio suficiente para guardar esta voz. Libera espacio o elimina alguna voz guardada.'
+    } else {
+      importError.value = 'No se pudo leer el ZIP. ¿Seguro que es un archivo de voz del bingo?'
+    }
+  } finally {
+    isImporting.value = false
   }
 }
 
-async function onRenameDraft(event: Event) {
-  const value = (event.target as HTMLInputElement).value.trim()
-  if (value) await renameVoice(DRAFT_VOICE_ID, value)
+function onRenameDraft(event: Event) {
+  const input = event.target as HTMLInputElement
+  const value = input.value.trim()
+  if (value) {
+    void renameVoice(DRAFT_VOICE_ID, value)
+  } else {
+    // Sin esto, el input queda en blanco en el DOM (el :value de Vue no lo
+    // revierte porque el nombre almacenado no cambió) y el usuario cree que
+    // borró el nombre.
+    input.value = draftVoice.value?.name ?? ''
+  }
 }
 
-async function onRenameVoice(voiceId: string, event: Event) {
-  const value = (event.target as HTMLInputElement).value.trim()
-  if (value) await renameVoice(voiceId, value)
+function onRenameVoice(voiceId: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  const value = input.value.trim()
+  if (value) {
+    void renameVoice(voiceId, value)
+  } else {
+    input.value = importedVoices.value.find((v) => v.id === voiceId)?.name ?? ''
+  }
 }
 
 function getNumbers(start: number, end: number): number[] {
@@ -212,12 +248,13 @@ function getNumbers(start: number, end: number): number[] {
           placeholder="Nombre de la voz"
         />
         <button
-          class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-300 transition-all hover:border-slate-600 hover:text-white"
+          class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-300 transition-all hover:border-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+          :disabled="isImporting"
           @click="fileInput?.click()"
         >
-          Importar ZIP
+          {{ isImporting ? 'Importando...' : 'Importar ZIP' }}
         </button>
-        <input ref="fileInput" type="file" accept=".zip" class="hidden" @change="onFilePicked" />
+        <input ref="fileInput" type="file" accept=".zip" class="hidden" :disabled="isImporting" @change="onFilePicked" />
         <p v-if="importError" class="max-w-md text-center text-xs text-red-400">{{ importError }}</p>
       </div>
 
@@ -232,6 +269,7 @@ function getNumbers(start: number, end: number): number[] {
             <input
               class="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 py-0.5 text-sm font-semibold text-slate-300 outline-none focus:border-slate-600 focus:bg-slate-800"
               :value="voice.name"
+              :aria-label="`Nombre de ${voice.name}`"
               @blur="onRenameVoice(voice.id, $event)"
             />
             <span class="flex items-center gap-3">

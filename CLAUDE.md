@@ -32,6 +32,20 @@ There are no linting or testing tools configured.
 
 **Path alias:** `@` maps to `./src` (configured in both vite.config.ts and tsconfig.app.json).
 
+## SEO
+
+All per-route metadata lives in `src/seo/routes.ts` (`ROUTE_SEO`) — title, description, keywords, OG image, FAQ, HowTo and body copy. **Adding a route means adding an entry there**; a test asserts `ROUTE_SEO` and the router stay in sync.
+
+Two consumers read that single source, so runtime and build output cannot diverge:
+- `src/seo/useRouteSeo.ts` — called once in `App.vue`, keeps the `<head>` in sync as the user navigates. Not per-view.
+- `plugins/vite-plugin-seo.ts` — after each build, writes one prerendered HTML per route (`dist/generar.html` + `dist/generar/index.html`), plus `sitemap.xml` and `robots.txt`. Social crawlers (WhatsApp, Facebook, X) don't run JavaScript, so without this every shared link would show the home page's card.
+
+The prerender rewrites whatever sits between the `<!-- seo:head:start -->` / `<!-- seo:body:start -->` markers in `index.html`; what's written between them is the fallback. `src/seo/render.ts` generates the body HTML consumed by both the plugin and `SeoContent.vue`.
+
+`main.ts` must use `createHead` from `@unhead/vue/client` — the core `createUnhead` registers tags but never writes them to the DOM.
+
+OG images are 1200x630 in `public/og/`, one per route. `/share.png` is kept as a copy of the home image because previously shared links point at it. Icons and the PWA manifest (`site.webmanifest`) come from the brand set documented in `brand/README.md` — regenerate them from `brand/icon-master.png`, don't hand-roll new ones.
+
 ## OpenAI Integration
 
 Cards can be created by photographing a physical bingo card. The image is sent client-side to `https://api.openai.com/v1/chat/completions` (gpt-4o with vision). The API key is stored in localStorage (`bingo-openai-key`) — there is no server-side proxy.
@@ -42,4 +56,4 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `type: descrip
 
 ## Deployment
 
-Push to `main` triggers GitHub Actions (`.github/workflows/docker-push.yml`): builds Docker image → pushes to `registry.freshwork.dev` → calls deploy webhook for Kubernetes rollout restart. The Dockerfile uses a multi-stage build (Node 22 Alpine → Nginx Alpine on port 8080). Nginx config handles SPA routing (`try_files $uri $uri/ /index.html`).
+Push to `main` triggers GitHub Actions (`.github/workflows/docker-push.yml`): builds Docker image → pushes to `registry.freshwork.dev` → calls deploy webhook for Kubernetes rollout restart. The Dockerfile uses a multi-stage build (Node 22 Alpine → Nginx Alpine on port 8080). Nginx resolves `try_files $uri $uri.html $uri/ /index.html` — the `$uri.html` step serves each prerendered route without a redirect that would dilute its canonical URL, and the index fallback keeps SPA routing working. HTML is served `no-cache` so a deploy never leaves stale meta tags cached.

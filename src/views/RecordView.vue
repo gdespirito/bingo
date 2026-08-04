@@ -1,20 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useHead } from '@unhead/vue'
 import { useAudioRecorder } from '@/composables/useAudioRecorder'
 import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
 import { DRAFT_VOICE_ID } from '@/composables/voiceStorage'
 import { IncompleteVoiceZipError, TOTAL_NUMBERS } from '@/composables/voiceZip'
 
-useHead({
-  title: 'Graba el Audio para tu Bingo | Bingoo',
-  meta: [
-    { name: 'description', content: 'Graba tu propia voz llamando los 75 números del bingo y descárgalos como audio para usar en tus partidas.' },
-    { property: 'og:title', content: 'Graba el Audio para tu Bingo | Bingoo' },
-    { property: 'og:description', content: 'Graba tu propia voz llamando los 75 números del bingo y descárgalos como audio para usar en tus partidas.' },
-    { property: 'og:url', content: 'https://bingoo.app/grabar' },
-  ],
-})
 import { useBingoState } from '@/composables/useBingoState'
 
 const { getLetterForNumber, getColorForNumber, columns } = useBingoState()

@@ -1,20 +1,20 @@
 {
-  "name": "Bingoo — Bingo Online Gratis",
+  "name": "Bingoo — Tablero de Bingo Online Gratis",
   "short_name": "Bingoo",
-  "description": "Tablero de bingo online gratis con 75 números, voz que canta las bolitas y generador de cartones para imprimir.",
-  "lang": "es",
-  "dir": "ltr",
+  "description": "Tablero digital de bingo con 75 números, cartones personalizados, generador imprimible y reconocimiento de voz.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "any",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
+  "lang": "es",
+  "dir": "ltr",
+  "orientation": "any",
   "categories": ["games", "entertainment", "utilities"],
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
     {

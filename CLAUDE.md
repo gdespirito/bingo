@@ -44,7 +44,7 @@ The prerender rewrites whatever sits between the `<!-- seo:head:start -->` / `<!
 
 `main.ts` must use `createHead` from `@unhead/vue/client` — the core `createUnhead` registers tags but never writes them to the DOM.
 
-OG images are 1200x630 in `public/og/`, one per route. `/share.png` is kept as a copy of the home image because previously shared links point at it.
+OG images are 1200x630 in `public/og/`, one per route. `/share.png` is kept as a copy of the home image because previously shared links point at it. Icons and the PWA manifest (`site.webmanifest`) come from the brand set documented in `brand/README.md` — regenerate them from `brand/icon-master.png`, don't hand-roll new ones.
 
 ## OpenAI Integration
 

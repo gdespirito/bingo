@@ -54,16 +54,34 @@ async function toLocalVoice(voice: StoredVoice): Promise<LocalVoice> {
   }
 }
 
-async function refresh(): Promise<void> {
-  const stored = await listVoices()
-  const mapped = await Promise.all(stored.map(toLocalVoice))
-  mapped.sort((a, b) => {
-    if (a.isDraft) return -1
-    if (b.isDraft) return 1
-    return 0
+// Se ordena sobre StoredVoice (que trae createdAt) y no sobre LocalVoice: el
+// orden "por antigüedad" tiene que depender de la fecha real, no del id que
+// listVoices() devuelva primero.
+function sortByAge(voices: StoredVoice[]): StoredVoice[] {
+  return [...voices].sort((a, b) => {
+    const aDraft = a.id === DRAFT_VOICE_ID
+    const bDraft = b.id === DRAFT_VOICE_ID
+    if (aDraft) return -1
+    if (bDraft) return 1
+    return a.createdAt - b.createdAt
   })
+}
+
+// Cada mutación dispara un refresh(), y dos pueden solaparse. Un contador de
+// generación asegura que gane el refresh que empezó último (el que ve el
+// estado más reciente), sin importar cuál termine último.
+let refreshGeneration = 0
+
+async function refresh(): Promise<void> {
+  const generation = ++refreshGeneration
+  const stored = await listVoices()
+  const sorted = sortByAge(stored)
+  const mapped = await Promise.all(sorted.map(toLocalVoice))
+  const draftNums = await listClipNumbers(DRAFT_VOICE_ID)
+
+  if (generation !== refreshGeneration) return
   localVoices.value = mapped
-  draftNumbers.value = await listClipNumbers(DRAFT_VOICE_ID)
+  draftNumbers.value = draftNums
 }
 
 async function ensureDraftVoice(): Promise<void> {
@@ -107,14 +125,21 @@ async function getClipUrl(voiceId: string, number: number): Promise<string | nul
   return url
 }
 
-// El zip se valida entero antes de escribir nada: una importación fallida no
-// puede dejar una voz a medias en la base.
+// El zip se valida entero antes de escribir nada: una importación fallida en
+// la validación no deja rastro. Pero putClip también puede fallar a mitad del
+// loop (p. ej. cuota de almacenamiento excedida al guardar 75 blobs), y ahí sí
+// quedaría una voz huérfana e incompleta si no se revierte explícitamente.
 async function importZip(file: Blob, name: string): Promise<string> {
   const clips = await parseVoiceZip(file)
   const id = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
   await putVoice({ id, name, createdAt: Date.now() })
-  for (const [number, blob] of clips) await putClip(id, number, blob)
+  try {
+    for (const [number, blob] of clips) await putClip(id, number, blob)
+  } catch (err) {
+    await deleteVoice(id)
+    throw err
+  }
 
   await refresh()
   return id

@@ -1,7 +1,32 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useVoiceLibrary } from '../useVoiceLibrary'
-import { closeDb, DRAFT_VOICE_ID, listClipNumbers, getVoice } from '../voiceStorage'
+import { closeDb, DRAFT_VOICE_ID, listClipNumbers, listVoices, getVoice, putVoice } from '../voiceStorage'
 import { buildVoiceZip, IncompleteVoiceZipError, TOTAL_NUMBERS } from '../voiceZip'
+
+// `control` expone hooks reemplazables sobre voiceStorage para simular fallos
+// (QuotaExceededError a mitad de una importación) y carreras (refreshes que
+// terminan en desorden), sin afectar el resto de los tests: por defecto cada
+// hook delega en la implementación real.
+const { control } = vi.hoisted(() => ({
+  control: {
+    putClip: null as unknown as typeof import('../voiceStorage').putClip,
+    listVoices: null as unknown as typeof import('../voiceStorage').listVoices,
+    listClipNumbers: null as unknown as typeof import('../voiceStorage').listClipNumbers,
+  },
+}))
+
+vi.mock('../voiceStorage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../voiceStorage')>()
+  control.putClip = actual.putClip
+  control.listVoices = actual.listVoices
+  control.listClipNumbers = actual.listClipNumbers
+  return {
+    ...actual,
+    putClip: (voiceId: string, number: number, blob: Blob) => control.putClip(voiceId, number, blob),
+    listVoices: () => control.listVoices(),
+    listClipNumbers: (voiceId: string) => control.listClipNumbers(voiceId),
+  }
+})
 
 function blobFor(text: string): Blob {
   return new Blob([text], { type: 'audio/webm;codecs=opus' })
@@ -151,5 +176,99 @@ describe('useVoiceLibrary', () => {
 
     expect(lib.localVoices.value[0]!.isDraft).toBe(true)
     expect(lib.localVoices.value[1]!.name).toBe('Importada')
+  })
+
+  it('revierte una importación si un putClip falla a mitad de camino', async () => {
+    const lib = useVoiceLibrary()
+    const realPutClip = control.putClip
+    let calls = 0
+    control.putClip = async (voiceId, number, blob) => {
+      calls++
+      if (calls === 40) throw new Error('QuotaExceededError')
+      return realPutClip(voiceId, number, blob)
+    }
+
+    try {
+      await expect(lib.importZip(await fullZip(), 'Falla')).rejects.toThrow(
+        'QuotaExceededError',
+      )
+    } finally {
+      control.putClip = realPutClip
+    }
+
+    expect(lib.localVoices.value).toEqual([])
+    expect(await listVoices()).toEqual([])
+  })
+
+  it('gana el refresh que empezó último, aunque termine antes que uno anterior', async () => {
+    const lib = useVoiceLibrary()
+    const realListVoices = control.listVoices
+    const realListClipNumbers = control.listClipNumbers
+    const draftVoice = { id: DRAFT_VOICE_ID, name: 'Mi voz', createdAt: 0 }
+
+    let resolveStale!: () => void
+    const staleGate = new Promise<void>((resolve) => {
+      resolveStale = resolve
+    })
+
+    let call = 0
+    control.listVoices = async () => {
+      call++
+      if (call === 1) {
+        await staleGate
+        return [draftVoice]
+      }
+      return [draftVoice, { id: 'voice-2', name: 'Nueva', createdAt: 999 }]
+    }
+    control.listClipNumbers = async () => []
+
+    try {
+      const stale = lib.refresh() // arranca primero, queda bloqueado
+      const fresh = lib.refresh() // arranca después, no espera nada
+      await fresh
+      resolveStale() // recién ahora deja terminar al que arrancó primero
+      await stale
+    } finally {
+      control.listVoices = realListVoices
+      control.listClipNumbers = realListClipNumbers
+    }
+
+    expect(lib.localVoices.value.map((v) => v.id)).toEqual([DRAFT_VOICE_ID, 'voice-2'])
+  })
+
+  it('invalida la url cacheada al regrabar un clip existente', async () => {
+    const lib = useVoiceLibrary()
+    await lib.saveDraftClip(3, blobFor('tres'))
+    const first = await lib.getClipUrl(DRAFT_VOICE_ID, 3)
+
+    await lib.saveDraftClip(3, blobFor('tres-regrabado'))
+    const second = await lib.getClipUrl(DRAFT_VOICE_ID, 3)
+
+    expect(first).toBeTypeOf('string')
+    expect(second).toBeTypeOf('string')
+    expect(second).not.toBe(first)
+  })
+
+  it('revoca las urls cacheadas de una voz al eliminarla', async () => {
+    const lib = useVoiceLibrary()
+    const id = await lib.importZip(await fullZip(), 'Tía Marta')
+    const url = await lib.getClipUrl(id, 1)
+    expect(url).toBeTypeOf('string')
+
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL')
+    await lib.removeVoice(id)
+
+    expect(revokeSpy).toHaveBeenCalledWith(url)
+    revokeSpy.mockRestore()
+  })
+
+  it('ordena las voces no-borrador por createdAt ascendente, no por id', async () => {
+    const lib = useVoiceLibrary()
+    await putVoice({ id: 'voice-b', name: 'Más antigua', createdAt: 100 })
+    await putVoice({ id: 'voice-a', name: 'Más nueva', createdAt: 200 })
+
+    await lib.refresh()
+
+    expect(lib.localVoices.value.map((v) => v.name)).toEqual(['Más antigua', 'Más nueva'])
   })
 })

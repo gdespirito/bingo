@@ -48,28 +48,50 @@ const audioCache = new Map<string, HTMLAudioElement>()
 watch(soundEnabled, (v) => localStorage.setItem(SOUND_KEY, String(v)))
 watch(selectedSpeakerId, (v) => localStorage.setItem(SPEAKER_KEY, v))
 
-async function loadAudio(speakerId: string, num: number): Promise<HTMLAudioElement | null> {
-  const key = `${speakerId}:${num}`
-  const cached = audioCache.get(key)
-  if (cached) return cached
+// Si la voz local seleccionada desaparece de la lista (se borra, o se
+// regraba y queda incompleta), no hay que seguir cayendo en silencio a
+// Cristian: se reasigna explícitamente a la primera voz remota. Este watch
+// solo dispara ante cambios reales de `speakers` (nunca al arrancar el
+// módulo, porque `watch` sin `immediate` no corre en el montaje), así que
+// para cuando corre por primera vez las voces locales ya cargaron desde
+// IndexedDB y un id local recién restaurado de localStorage no se descarta
+// por error.
+watch(speakers, (list) => {
+  if (!list.some((s) => s.id === selectedSpeakerId.value)) {
+    selectedSpeakerId.value = remoteSpeakers[0]!.id
+  }
+})
 
+async function loadAudio(speakerId: string, num: number): Promise<HTMLAudioElement | null> {
   const speaker = speakers.value.find((s) => s.id === speakerId)
-  const src =
-    speaker?.kind === 'local'
-      ? await library.getClipUrl(speakerId, num)
-      : `${speaker?.baseUrl ?? remoteSpeakers[0]!.baseUrl}/${num}.webm`
+  // Sin esto, un id que ya no existe (voz local borrada) caía de vuelta a la
+  // primera voz remota y sonaba otra persona sin avisar. Mejor no sonar nada.
+  if (!speaker) return null
+
+  const key = `${speakerId}:${num}`
+  // El audioCache solo tiene sentido para las voces remotas, que pagan
+  // latencia de red real. Cachear el HTMLAudioElement de una voz local es lo
+  // que hacía que, al regrabar un clip en /grabar, el juego siguiera sonando
+  // la toma vieja para siempre: el clip nuevo ya está en disco y su URL la
+  // resuelve `getClipUrl` al instante, así que no hay nada que cachear acá.
+  if (speaker.kind === 'remote') {
+    const cached = audioCache.get(key)
+    if (cached) return cached
+  }
+
+  const src = speaker.kind === 'local' ? await library.getClipUrl(speakerId, num) : `${speaker.baseUrl!}/${num}.webm`
   if (!src) return null
 
   return new Promise((resolve) => {
     const audio = new Audio(src)
     audio.preload = 'auto'
     audio.addEventListener('canplaythrough', () => {
-      audioCache.set(key, audio)
+      if (speaker.kind === 'remote') audioCache.set(key, audio)
       resolve(audio)
     }, { once: true })
     audio.addEventListener('error', () => {
-      // Still cache to avoid retrying broken URLs
-      audioCache.set(key, audio)
+      // Still cache to avoid retrying broken URLs (solo para remotas)
+      if (speaker.kind === 'remote') audioCache.set(key, audio)
       resolve(audio)
     }, { once: true })
     audio.load()

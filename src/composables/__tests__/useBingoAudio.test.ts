@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { useBingoAudio } from '../useBingoAudio'
+import { nextTick } from 'vue'
+import { useBingoAudio, remoteSpeakers } from '../useBingoAudio'
 import { useVoiceLibrary } from '../useVoiceLibrary'
-import { closeDb } from '../voiceStorage'
+import { closeDb, DRAFT_VOICE_ID } from '../voiceStorage'
 import { buildVoiceZip, TOTAL_NUMBERS } from '../voiceZip'
 
 function blobFor(text: string): Blob {
@@ -12,6 +13,49 @@ async function fullZip(): Promise<Blob> {
   const clips = new Map<number, Blob>()
   for (let n = 1; n <= TOTAL_NUMBERS; n++) clips.set(n, blobFor(`n${n}`))
   return buildVoiceZip(clips)
+}
+
+async function fillDraft(lib: ReturnType<typeof useVoiceLibrary>) {
+  for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+}
+
+// Stub de Audio: happy-dom no implementa la reproducción real, así que se
+// reemplaza el constructor global para poder observar con qué `src` se creó
+// cada elemento, sin depender del pipeline real de audio. Sigue el mismo
+// patrón que el FakeMediaRecorder de useAudioRecorder.test.ts.
+class FakeAudio {
+  src: string
+  preload = ''
+  currentTime = 0
+  private listeners = new Map<string, Array<() => void>>()
+  constructor(src: string) {
+    this.src = src
+  }
+  addEventListener(type: string, cb: () => void) {
+    const arr = this.listeners.get(type) ?? []
+    arr.push(cb)
+    this.listeners.set(type, arr)
+  }
+  load() {
+    queueMicrotask(() => this.listeners.get('canplaythrough')?.forEach((cb) => cb()))
+  }
+  play() {
+    return Promise.resolve()
+  }
+}
+
+function withFakeAudio<T>(instances: FakeAudio[], run: () => Promise<T>): Promise<T> {
+  const RealAudio = globalThis.Audio
+  class TrackedFakeAudio extends FakeAudio {
+    constructor(src: string) {
+      super(src)
+      instances.push(this)
+    }
+  }
+  globalThis.Audio = TrackedFakeAudio as unknown as typeof Audio
+  return run().finally(() => {
+    globalThis.Audio = RealAudio
+  })
 }
 
 async function wipe() {
@@ -69,5 +113,66 @@ describe('useBingoAudio', () => {
     const { setSpeaker, selectedSpeakerId } = useBingoAudio()
     setSpeaker(id)
     expect(selectedSpeakerId.value).toBe(id)
+  })
+
+  it('no reutiliza el audio de un clip local después de regrabarlo', async () => {
+    const lib = useVoiceLibrary()
+    await fillDraft(lib)
+
+    const instances: FakeAudio[] = []
+    await withFakeAudio(instances, async () => {
+      const { soundEnabled, setSpeaker, playNumber } = useBingoAudio()
+      const wasEnabled = soundEnabled.value
+      setSpeaker(DRAFT_VOICE_ID)
+      soundEnabled.value = true
+
+      try {
+        await playNumber(1)
+        expect(instances).toHaveLength(1)
+        const firstSrc = instances[0]!.src
+
+        await lib.saveDraftClip(1, blobFor('n1-regrabado'))
+        await playNumber(1)
+
+        expect(instances).toHaveLength(2)
+        const secondSrc = instances[1]!.src
+        expect(secondSrc).not.toBe(firstSrc)
+      } finally {
+        soundEnabled.value = wasEnabled
+      }
+    })
+  })
+
+  it('reasigna a la primera voz remota si desaparece la voz local seleccionada', async () => {
+    const lib = useVoiceLibrary()
+    const id = await lib.importZip(await fullZip(), 'Tía Marta')
+
+    const { setSpeaker, selectedSpeakerId } = useBingoAudio()
+    setSpeaker(id)
+    expect(selectedSpeakerId.value).toBe(id)
+
+    await lib.removeVoice(id)
+    await nextTick()
+
+    expect(selectedSpeakerId.value).toBe(remoteSpeakers[0]!.id)
+  })
+
+  it('no reproduce nada si el id seleccionado no resuelve a ningún speaker conocido', async () => {
+    const instances: FakeAudio[] = []
+    await withFakeAudio(instances, async () => {
+      const { soundEnabled, selectedSpeakerId, playNumber } = useBingoAudio()
+      const wasEnabled = soundEnabled.value
+      const before = selectedSpeakerId.value
+      soundEnabled.value = true
+      selectedSpeakerId.value = 'fantasma'
+
+      try {
+        await expect(playNumber(1)).resolves.toBeUndefined()
+        expect(instances).toHaveLength(0)
+      } finally {
+        selectedSpeakerId.value = before
+        soundEnabled.value = wasEnabled
+      }
+    })
   })
 })

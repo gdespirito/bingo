@@ -310,6 +310,58 @@ export const ROUTE_SEO: RouteSeo[] = [
       },
     ],
   },
+  {
+    path: '/terminos',
+    name: 'terms',
+    title: 'Términos de Uso de las Voces Donadas | Bingoo',
+    description:
+      'Términos que acepta quien dona su voz a Bingoo: qué significa ceder la grabación, cómo se usan tu nombre y tu correo, y cómo pedir que se retire una voz ya publicada.',
+    keywords: [
+      'términos de uso bingoo',
+      'donar voz bingo',
+      'ceder voz bingo online',
+      'grabar voz para bingo términos',
+    ],
+    // Página legal, no algo pensado para compartirse: reutiliza la imagen de
+    // la home en vez de generar una propia para redes sociales.
+    image: '/og/bingoo-og.png',
+    imageAlt: 'Tablero de bingo online de Bingoo con los 75 números en columnas B-I-N-G-O',
+    breadcrumb: 'Términos',
+    contentHeading: 'Términos de uso de las voces donadas a Bingoo',
+    sections: [
+      {
+        heading: 'Qué acepta quien dona su voz',
+        paragraphs: [
+          'Quien graba y envía su voz para que la use la comunidad de Bingoo declara que es la autora o el autor de la grabación y cede su uso de forma gratuita e indefinida, para que la use cualquier persona que juegue con la aplicación.',
+          'La voz se publica con el nombre que la persona eligió al enviarla, y ese nombre queda visible para todos. El correo que deja solo sirve para avisarle si su voz fue aprobada o rechazada: no se publica ni se comparte.',
+        ],
+      },
+      {
+        heading: 'Revisión y retiro de una voz',
+        paragraphs: [
+          'Bingoo revisa cada voz antes de publicarla y puede rechazarla o retirarla en cualquier momento, sin necesidad de dar una explicación.',
+          'Quien quiera que una voz ya publicada se retire puede escribir indicando el nombre con el que se publicó.',
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: '¿Recibo pago por donar mi voz?',
+        answer:
+          'No. La cesión es gratuita: Bingoo no paga por las grabaciones y quien las dona no puede reclamar derechos económicos sobre su uso después.',
+      },
+      {
+        question: '¿Se publica mi correo junto a mi voz?',
+        answer:
+          'No. El correo solo se usa para avisar si la grabación fue aprobada o rechazada; nunca se publica ni se comparte con terceros.',
+      },
+      {
+        question: '¿Puedo pedir que retiren mi voz después de publicada?',
+        answer:
+          'Sí. Basta con escribir indicando el nombre con el que se publicó tu voz para pedir que se retire.',
+      },
+    ],
+  },
 ]
 
 const BY_NAME = new Map(ROUTE_SEO.map((r) => [r.name, r]))

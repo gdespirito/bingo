@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useBingoAudio, remoteSpeakers } from '../useBingoAudio'
 import { useVoiceLibrary } from '../useVoiceLibrary'
@@ -174,5 +174,28 @@ describe('useBingoAudio', () => {
         soundEnabled.value = wasEnabled
       }
     })
+  })
+
+  it('suma las voces que devuelve la api a las cinco fijas', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      data: [{ id: 1, slug: 'tia-marta', name: 'Tía Marta', base_url: 'https://storage.freshwork.dev/bingo/tia-marta' }],
+    }), { status: 200 })))
+
+    const { fetchRemoteVoices, speakers } = useBingoAudio()
+    await fetchRemoteVoices()
+
+    expect(speakers.value.map((s) => s.id)).toContain('tia-marta')
+    expect(speakers.value.filter((s) => s.kind === 'remote')).toHaveLength(6)
+    vi.unstubAllGlobals()
+  })
+
+  it('se queda con las cinco fijas si la api falla', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+
+    const { fetchRemoteVoices, speakers } = useBingoAudio()
+    await fetchRemoteVoices()
+
+    expect(speakers.value.filter((s) => s.kind === 'remote')).toHaveLength(5)
+    vi.unstubAllGlobals()
   })
 })

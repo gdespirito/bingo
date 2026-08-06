@@ -4,6 +4,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { createUnhead, headSymbol } from '@unhead/vue'
 import RecordView from '../RecordView.vue'
 import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
+import { useVoiceSubmission } from '@/composables/useVoiceSubmission'
 import { closeDb } from '@/composables/voiceStorage'
 import { buildVoiceZip, TOTAL_NUMBERS } from '@/composables/voiceZip'
 
@@ -45,6 +46,7 @@ async function zipWithNoAudio(): Promise<Blob> {
 }
 
 async function wipe() {
+  useVoiceSubmission().reset()
   useVoiceLibrary().resetForTests()
   closeDb()
   await new Promise<void>((resolve) => {
@@ -58,7 +60,10 @@ async function wipe() {
 function mountView() {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', component: RecordView }],
+    routes: [
+      { path: '/', component: RecordView },
+      { path: '/terminos', component: { template: '<div />' } },
+    ],
   })
   return mount(RecordView, {
     global: { plugins: [router], provide: { [headSymbol]: createUnhead() } },
@@ -285,5 +290,26 @@ describe('RecordView', () => {
 
     const nameInput = wrapper.find('ul input')
     expect(nameInput.attributes('aria-label')).toBe('Nombre de Tía Marta')
+  })
+
+  it('el formulario para compartir la voz no aparece con un borrador incompleto', async () => {
+    const lib = useVoiceLibrary()
+    await lib.saveDraftClip(1, blobFor('uno'))
+
+    const wrapper = mountView()
+    await waitUntil(() => wrapper.text().includes('1 / 75 grabados'))
+
+    expect(wrapper.text()).not.toContain('Comparte tu voz con todos')
+  })
+
+  it('el formulario para compartir la voz aparece cuando el borrador está completo', async () => {
+    const lib = useVoiceLibrary()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+
+    const wrapper = mountView()
+    await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+
+    expect(wrapper.text()).toContain('Comparte tu voz con todos')
+    expect(wrapper.text()).toContain('términos de uso')
   })
 })

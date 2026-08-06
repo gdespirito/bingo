@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useAudioRecorder } from '@/composables/useAudioRecorder'
 import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
+import { useVoiceSubmission } from '@/composables/useVoiceSubmission'
 import { DRAFT_VOICE_ID } from '@/composables/voiceStorage'
 import { IncompleteVoiceZipError, TOTAL_NUMBERS } from '@/composables/voiceZip'
 
@@ -23,6 +24,7 @@ const {
 } = useAudioRecorder()
 
 const { localVoices, importZip, removeVoice, renameVoice } = useVoiceLibrary()
+const { status: submitStatus, errorMessage: submitError, submit: submitVoice } = useVoiceSubmission()
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const importError = ref('')
@@ -34,6 +36,29 @@ const isImporting = ref(false)
 
 const draftVoice = computed(() => localVoices.value.find((v) => v.isDraft) ?? null)
 const importedVoices = computed(() => localVoices.value.filter((v) => !v.isDraft))
+
+// Precargado con el nombre del borrador apenas está disponible, pero editable
+// después: el watch solo lo completa mientras sigue vacío, para no pisar lo
+// que la persona ya haya escrito si el nombre del borrador cambia después.
+const submitName = ref('')
+const submitEmail = ref('')
+const termsAccepted = ref(false)
+watch(
+  () => draftVoice.value?.name,
+  (name) => {
+    if (name && !submitName.value) submitName.value = name
+  },
+  { immediate: true },
+)
+
+const canSubmitVoice = computed(
+  () => submitStatus.value !== 'sending' && termsAccepted.value,
+)
+
+function onSubmitVoice() {
+  if (!draftVoice.value || !canSubmitVoice.value) return
+  void submitVoice(submitName.value.trim(), submitEmail.value.trim(), draftVoice.value.id)
+}
 
 function formatMissing(missing: number[]): string {
   const shown = missing.slice(0, 10).join(', ')
@@ -274,6 +299,58 @@ function getNumbers(start: number, end: number): number[] {
             </span>
           </li>
         </ul>
+      </div>
+    </div>
+
+    <!-- Enviar la voz para publicarla -->
+    <div v-if="draftVoice?.complete" class="mt-6 border-t border-slate-800 pt-5">
+      <div class="mx-auto flex max-w-sm flex-col gap-3">
+        <h2 class="text-center text-base font-bold text-slate-100">Comparte tu voz con todos</h2>
+        <p class="text-center text-xs text-slate-500">
+          Si la envías, la revisamos y, si queda buena, cualquiera va a poder elegirla en su bingo.
+        </p>
+
+        <label class="flex flex-col gap-1 text-xs font-semibold text-slate-500">
+          Nombre de la voz
+          <input
+            v-model="submitName"
+            class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-slate-500"
+          />
+        </label>
+
+        <label class="flex flex-col gap-1 text-xs font-semibold text-slate-500">
+          Correo
+          <input
+            v-model="submitEmail"
+            type="email"
+            placeholder="tu@correo.cl"
+            class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-slate-500"
+          />
+        </label>
+        <p class="text-xs text-slate-600">Solo lo usamos para avisarte cuando revisemos tu voz.</p>
+
+        <label class="flex items-start gap-2 text-xs text-slate-400">
+          <input v-model="termsAccepted" type="checkbox" class="mt-0.5" />
+          <span>
+            Confirmo que la voz es mía y acepto los
+            <router-link to="/terminos" class="font-semibold text-slate-200 underline">términos de uso</router-link>
+          </span>
+        </label>
+
+        <button
+          class="cursor-pointer rounded-xl bg-gradient-to-r from-blue-500 to-indigo-600 px-6 py-3 text-sm font-extrabold text-white shadow-lg transition-all hover:scale-105 hover:shadow-indigo-600/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+          :disabled="!canSubmitVoice"
+          @click="onSubmitVoice"
+        >
+          {{ submitStatus === 'sending' ? 'Enviando...' : 'Enviar mi voz' }}
+        </button>
+
+        <p v-if="submitStatus === 'sent'" class="text-center text-xs text-emerald-400">
+          ¡Gracias! Tu voz quedó en revisión. Te avisamos por correo cuando la publiquemos.
+        </p>
+        <p v-else-if="submitStatus === 'error'" class="text-center text-xs text-red-400">
+          {{ submitError }}
+        </p>
       </div>
     </div>
   </div>

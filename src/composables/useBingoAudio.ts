@@ -23,14 +23,53 @@ export const remoteSpeakers: Speaker[] = [
   { id: 'esperanza', name: 'Esperanza', kind: 'remote', baseUrl: `${BASE_URL}/esperanza` },
 ]
 
+const API_URL = import.meta.env.VITE_API_URL ?? 'https://api.bingoo.app'
+
 const library = useVoiceLibrary()
+
+interface ApiVoicePack {
+  id: number
+  slug: string
+  name: string
+  base_url: string
+}
+
+// Voces publicadas por otras personas y aprobadas por la API. Viven en un ref
+// de módulo aparte de las cinco fijas: así un fallo de red al pedirlas no
+// arriesga tocar remoteSpeakers, que tiene que seguir andando sin conexión.
+const apiSpeakers = ref<Speaker[]>([])
 
 const speakers = computed<Speaker[]>(() => [
   ...remoteSpeakers,
+  ...apiSpeakers.value,
   ...library.localVoices.value
     .filter((v) => v.complete)
     .map((v) => ({ id: v.id, name: v.name, kind: 'local' as const })),
 ])
+
+async function fetchRemoteVoices(): Promise<void> {
+  try {
+    const response = await fetch(`${API_URL}/api/voice-packs`)
+    if (!response.ok) {
+      apiSpeakers.value = []
+      return
+    }
+    const body = (await response.json()) as { data: ApiVoicePack[] }
+    const fixedIds = new Set(remoteSpeakers.map((s) => s.id))
+    apiSpeakers.value = (body.data ?? [])
+      .filter((pack) => !fixedIds.has(pack.slug))
+      .map((pack) => ({
+        id: pack.slug,
+        name: pack.name,
+        kind: 'remote' as const,
+        baseUrl: pack.base_url,
+      }))
+  } catch {
+    // Sin red, o la API no responde: el juego sigue sonando con las cinco
+    // voces fijas y las locales, sin lanzar ni romper nada.
+    apiSpeakers.value = []
+  }
+}
 
 const soundEnabled = ref<boolean>(localStorage.getItem(SOUND_KEY) === 'true')
 // Una voz guardada que ya no existe dejaría el selector en blanco, así que se descarta.
@@ -146,6 +185,7 @@ async function playNumber(num: number) {
 // Auto-preload on first use if enabled
 if (soundEnabled.value) preloadAll()
 void library.refresh()
+void fetchRemoteVoices()
 
 export function useBingoAudio() {
   return {
@@ -157,5 +197,6 @@ export function useBingoAudio() {
     toggleSound,
     setSpeaker,
     playNumber,
+    fetchRemoteVoices,
   }
 }

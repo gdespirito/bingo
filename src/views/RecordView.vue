@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAudioRecorder } from '@/composables/useAudioRecorder'
-import { useVoiceLibrary } from '@/composables/useVoiceLibrary'
+import { useVoiceLibrary, DRAFT_DEFAULT_NAME } from '@/composables/useVoiceLibrary'
+import { useVoiceSubmission } from '@/composables/useVoiceSubmission'
 import { DRAFT_VOICE_ID } from '@/composables/voiceStorage'
 import { IncompleteVoiceZipError, TOTAL_NUMBERS } from '@/composables/voiceZip'
+import { apiUrl } from '@/composables/apiConfig'
 
 import { useBingoState } from '@/composables/useBingoState'
 
@@ -23,6 +25,25 @@ const {
 } = useAudioRecorder()
 
 const { localVoices, importZip, removeVoice, renameVoice } = useVoiceLibrary()
+const {
+  status: submitStatus,
+  errorMessage: submitError,
+  submit: submitVoice,
+  reset: resetSubmission,
+} = useVoiceSubmission()
+
+// Sin VITE_API_URL no hay backend al que enviarle nada (ver apiConfig.ts):
+// se oculta el bloque entero en vez de dejar que la persona arme un ZIP
+// completo para terminar viendo "revisa tu conexión", que culpa al usuario
+// de un backend que ni siquiera está desplegado.
+const apiAvailable = Boolean(apiUrl())
+
+// `status`/`errorMessage` son singletons de módulo (useVoiceSubmission no
+// tiene estado por componente): sin este reset, salir de /grabar y volver
+// mostraba el cartel de "gracias" de un envío de una visita anterior.
+onMounted(() => {
+  resetSubmission()
+})
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const importError = ref('')
@@ -34,6 +55,51 @@ const isImporting = ref(false)
 
 const draftVoice = computed(() => localVoices.value.find((v) => v.isDraft) ?? null)
 const importedVoices = computed(() => localVoices.value.filter((v) => !v.isDraft))
+
+// Precargado con el nombre del borrador apenas está disponible, pero editable
+// después: el watch solo lo completa mientras sigue vacío, para no pisar lo
+// que la persona ya haya escrito si el nombre del borrador cambia después.
+const submitName = ref('')
+const submitEmail = ref('')
+const termsAccepted = ref(false)
+watch(
+  () => draftVoice.value?.name,
+  (name) => {
+    if (name && !submitName.value) submitName.value = name
+  },
+  { immediate: true },
+)
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// Precargar submitName con el nombre del borrador (arriba) es cómodo, pero
+// el borrador por defecto se llama "Mi voz": sin esta validación, quien no
+// se da cuenta de renombrarlo termina publicando una voz llamada "Mi voz"
+// para todos, con slug "mi-voz".
+const isSubmitNameDefault = computed(() => submitName.value.trim() === DRAFT_DEFAULT_NAME)
+const isSubmitNameValid = computed(
+  () => submitName.value.trim().length >= 2 && !isSubmitNameDefault.value,
+)
+const isSubmitEmailValid = computed(() => EMAIL_PATTERN.test(submitEmail.value.trim()))
+
+const canSubmitVoice = computed(
+  () =>
+    // 'sent' queda afuera a propósito: sin esto, tras un envío exitoso el
+    // botón volvía a habilitarse y un segundo clic mandaba la misma voz de
+    // nuevo. La plantilla igual reemplaza el formulario entero por el
+    // agradecimiento en ese estado, pero se mantiene acá también como
+    // segunda barrera.
+    submitStatus.value !== 'sending' &&
+    submitStatus.value !== 'sent' &&
+    termsAccepted.value &&
+    isSubmitNameValid.value &&
+    isSubmitEmailValid.value,
+)
+
+function onSubmitVoice() {
+  if (!draftVoice.value || !canSubmitVoice.value) return
+  void submitVoice(submitName.value.trim(), submitEmail.value.trim(), draftVoice.value.id)
+}
 
 function formatMissing(missing: number[]): string {
   const shown = missing.slice(0, 10).join(', ')
@@ -274,6 +340,81 @@ function getNumbers(start: number, end: number): number[] {
             </span>
           </li>
         </ul>
+      </div>
+    </div>
+
+    <!-- Enviar la voz para publicarla. Sin backend desplegado (VITE_API_URL
+         vacía) el bloque entero no se muestra: ver el comentario de
+         apiAvailable más arriba. -->
+    <div v-if="draftVoice?.complete && apiAvailable" class="mt-6 border-t border-slate-800 pt-5">
+      <div class="mx-auto flex max-w-sm flex-col gap-3">
+        <!-- Una vez enviada, el formulario se reemplaza por el
+             agradecimiento: no tiene sentido dejar los campos ni el botón
+             habilitados para una voz que ya se mandó (dos clics no deberían
+             mandar dos packs idénticos). -->
+        <template v-if="submitStatus !== 'sent'">
+          <h2 class="text-center text-base font-bold text-slate-100">Comparte tu voz con todos</h2>
+          <p class="text-center text-xs text-slate-500">
+            Si la envías, la revisamos y, si queda buena, cualquiera va a poder elegirla en su bingo.
+          </p>
+
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-500">
+            Nombre de la voz
+            <input
+              v-model="submitName"
+              aria-label="Nombre de tu voz para publicar"
+              class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-slate-500"
+            />
+          </label>
+          <p v-if="isSubmitNameDefault" class="text-xs text-amber-400">
+            Ponle un nombre a tu voz: "{{ DRAFT_DEFAULT_NAME }}" no sirve para publicarla.
+          </p>
+
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-500">
+            Correo
+            <input
+              v-model="submitEmail"
+              type="email"
+              placeholder="tu@correo.cl"
+              class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-slate-500"
+            />
+          </label>
+          <p class="text-xs text-slate-600">Solo lo usamos para avisarte cuando revisemos tu voz.</p>
+
+          <label class="flex items-start gap-2 text-xs text-slate-400">
+            <input v-model="termsAccepted" type="checkbox" class="mt-0.5" />
+            <span>
+              Confirmo que la voz es mía y acepto los
+              <router-link to="/terminos" class="font-semibold text-slate-200 underline">términos de uso</router-link>
+            </span>
+          </label>
+
+          <button
+            class="cursor-pointer rounded-xl bg-gradient-to-r from-blue-500 to-indigo-600 px-6 py-3 text-sm font-extrabold text-white shadow-lg transition-all hover:scale-105 hover:shadow-indigo-600/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+            :disabled="!canSubmitVoice"
+            @click="onSubmitVoice"
+          >
+            {{ submitStatus === 'sending' ? 'Enviando...' : 'Enviar mi voz' }}
+          </button>
+        </template>
+
+        <!--
+          aria-live tiene que vivir en un nodo que ya esté en el DOM antes de
+          que cambie su contenido: algunos lectores de pantalla no anuncian
+          una región que recién se inserta junto con el texto (que es lo que
+          pasaría si el aria-live estuviera en el <p> que entra/sale con
+          v-if). Por eso el div envolvente siempre está montado y solo cambia
+          lo que hay adentro; queda montado incluso después de que el
+          formulario de arriba se reemplace por el agradecimiento.
+        -->
+        <div aria-live="polite" role="status">
+          <p v-if="submitStatus === 'sent'" class="text-center text-xs text-emerald-400">
+            ¡Gracias! Tu voz quedó en revisión. Te avisamos por correo cuando la publiquemos.
+          </p>
+          <p v-else-if="submitStatus === 'error'" class="text-center text-xs text-red-400">
+            {{ submitError }}
+          </p>
+        </div>
       </div>
     </div>
   </div>

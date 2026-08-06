@@ -27,6 +27,15 @@ describe('cobertura de rutas', () => {
   })
 })
 
+describe('contenido de /terminos', () => {
+  it('aclara que lo que se publica es el nombre de la voz, no el nombre propio de quien la donó', () => {
+    const texto = getRouteSeo('terms')
+      .sections.flatMap((s) => s.paragraphs)
+      .join(' ')
+    expect(texto).toContain('no su nombre propio')
+  })
+})
+
 describe('calidad de title y description', () => {
   it.each(ROUTE_SEO)('$path tiene un title dentro del largo que muestra Google', (route) => {
     expect(route.title.length).toBeGreaterThan(20)
@@ -60,8 +69,15 @@ describe('meta tags', () => {
     expect(canonical?.href).toBe(`https://bingoo.app${route.path}`)
   })
 
-  it('cada ruta apunta a una imagen OG distinta', () => {
-    expect(new Set(ROUTE_SEO.map((r) => r.image)).size).toBe(ROUTE_SEO.length)
+  it('cada ruta apunta a una imagen OG distinta, salvo las que reutilizan la de la home a propósito', () => {
+    // /terminos es una página legal, no algo pensado para compartirse: reutiliza
+    // a propósito la imagen de la home en vez de generar una propia.
+    const reutilizanLaDeLaHome = new Set(['/terminos'])
+    const conImagenPropia = ROUTE_SEO.filter((r) => !reutilizanLaDeLaHome.has(r.path))
+    expect(new Set(conImagenPropia.map((r) => r.image)).size).toBe(conImagenPropia.length)
+    for (const path of reutilizanLaDeLaHome) {
+      expect(getRouteSeo(path).image).toBe(getRouteSeo('/').image)
+    }
   })
 })
 

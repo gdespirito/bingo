@@ -168,6 +168,9 @@ async function share() {
         <router-link to="/grabar" class="transition-colors hover:text-slate-400">
           Grabar audio
         </router-link>
+        <router-link to="/terminos" class="transition-colors hover:text-slate-400">
+          Términos de las voces
+        </router-link>
       </nav>
       <p>Bingoo — tablero de bingo online gratis, sin registro y en español.</p>
     </footer>

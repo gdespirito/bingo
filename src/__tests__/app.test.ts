@@ -7,6 +7,7 @@ import BoardView from '../views/BoardView.vue'
 import CardsView from '../views/CardsView.vue'
 import GenerateView from '../views/GenerateView.vue'
 import RecordView from '../views/RecordView.vue'
+import TermsView from '../views/TermsView.vue'
 import { useBingoState } from '@/composables/useBingoState'
 
 function createTestRouter() {
@@ -17,6 +18,7 @@ function createTestRouter() {
       { path: '/cartones', name: 'cards', component: CardsView },
       { path: '/grabar', name: 'record', component: RecordView },
       { path: '/generar', name: 'generate', component: GenerateView },
+      { path: '/terminos', name: 'terms', component: TermsView },
     ],
   })
 }
@@ -53,6 +55,16 @@ describe('App navigation', () => {
   it('renders Compartir button', () => {
     const { wrapper } = mountApp()
     expect(wrapper.text()).toContain('Compartir')
+  })
+
+  it('el pie de página enlaza a los términos de las voces', () => {
+    // /terminos es una página huérfana: el único otro enlace interno vive
+    // dentro del formulario de envío de RecordView, que solo aparece con
+    // los 75 números grabados y una api configurada. Sin este enlace del
+    // pie, quien no pasó por ahí no tiene cómo llegar a leerla.
+    const { wrapper } = mountApp()
+    const footerLink = wrapper.find('footer a[href="/terminos"]')
+    expect(footerLink.exists()).toBe(true)
   })
 
   it('navigates to /cartones when Mis Cartones is clicked', async () => {

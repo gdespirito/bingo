@@ -4,6 +4,14 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+
+# URL de la API de voces (repo bingo-api). Vite la inlinea en el bundle en
+# tiempo de build, así que tiene que estar acá y no en runtime. Si queda
+# vacía, la app no llama a ninguna API y oculta el formulario de envío de
+# voces: es el modo en que funcionó mientras el backend no existía.
+ARG VITE_API_URL=""
+ENV VITE_API_URL=$VITE_API_URL
+
 RUN npm run build-only
 
 # Production stage

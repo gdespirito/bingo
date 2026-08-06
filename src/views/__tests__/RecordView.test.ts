@@ -302,18 +302,39 @@ describe('RecordView', () => {
     expect(wrapper.text()).not.toContain('Comparte tu voz con todos')
   })
 
-  it('el formulario para compartir la voz aparece cuando el borrador está completo', async () => {
+  it('el formulario para compartir la voz no aparece sin una api configurada, aunque el borrador esté completo', async () => {
+    // Este es el estado real de hoy (el backend todavía no está desplegado
+    // y el Dockerfile no pasa VITE_API_URL) y también el default en los
+    // tests, que tampoco la definen: sin este gate, cada carga de /grabar
+    // armaría un formulario que, al enviarse, no tiene a quién llegarle.
+    expect(import.meta.env.VITE_API_URL).toBeUndefined()
     const lib = useVoiceLibrary()
     for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
 
     const wrapper = mountView()
-    await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+    await waitUntil(() => wrapper.text().includes('75 / 75 grabados'))
 
-    expect(wrapper.text()).toContain('Comparte tu voz con todos')
-    expect(wrapper.text()).toContain('términos de uso')
+    expect(wrapper.text()).not.toContain('Comparte tu voz con todos')
+  })
+
+  it('el formulario para compartir la voz aparece cuando el borrador está completo y hay api configurada', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bingoo.app')
+    const lib = useVoiceLibrary()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+
+    try {
+      const wrapper = mountView()
+      await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+
+      expect(wrapper.text()).toContain('Comparte tu voz con todos')
+      expect(wrapper.text()).toContain('términos de uso')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('anuncia el resultado del envío en una región aria-live', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bingoo.app')
     useVoiceSubmission().reset()
     const lib = useVoiceLibrary()
     for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
@@ -333,6 +354,7 @@ describe('RecordView', () => {
       // aria-live que se inserta al mismo tiempo que su contenido.
       expect(liveRegion.text()).toBe('')
 
+      await wrapper.find('[aria-label="Nombre de tu voz para publicar"]').setValue('Tía Marta')
       await wrapper.find('input[type="email"]').setValue('tia@example.com')
       await wrapper.find('input[type="checkbox"]').setValue(true)
       await wrapper.findAll('button').find((b) => b.text() === 'Enviar mi voz')!.trigger('click')
@@ -341,6 +363,136 @@ describe('RecordView', () => {
       expect(liveRegion.text()).toContain('quedó en revisión')
     } finally {
       vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('el botón de enviar sigue deshabilitado mientras el nombre de la voz sea el default "Mi voz"', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bingoo.app')
+    const lib = useVoiceLibrary()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+
+    try {
+      const wrapper = mountView()
+      await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+
+      // El nombre del borrador precarga el campo, y el borrador por defecto
+      // se llama "Mi voz": sin la validación, esto se publicaría con ese
+      // nombre para todos.
+      await wrapper.find('input[type="email"]').setValue('tia@example.com')
+      await wrapper.find('input[type="checkbox"]').setValue(true)
+
+      const boton = wrapper.findAll('button').find((b) => b.text() === 'Enviar mi voz')!
+      expect(boton.attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).toContain('Ponle un nombre a tu voz')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('el botón de enviar sigue deshabilitado con un correo de formato inválido', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bingoo.app')
+    const lib = useVoiceLibrary()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+
+    try {
+      const wrapper = mountView()
+      await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+
+      await wrapper.find('[aria-label="Nombre de tu voz para publicar"]').setValue('Tía Marta')
+      await wrapper.find('input[type="email"]').setValue('no-es-un-correo')
+      await wrapper.find('input[type="checkbox"]').setValue(true)
+
+      const boton = wrapper.findAll('button').find((b) => b.text() === 'Enviar mi voz')!
+      expect(boton.attributes('disabled')).toBeDefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('el botón de enviar se habilita con un nombre propio, correo válido y términos aceptados', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bingoo.app')
+    const lib = useVoiceLibrary()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+
+    try {
+      const wrapper = mountView()
+      await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+
+      await wrapper.find('[aria-label="Nombre de tu voz para publicar"]').setValue('Tía Marta')
+      await wrapper.find('input[type="email"]').setValue('tia@example.com')
+      await wrapper.find('input[type="checkbox"]').setValue(true)
+
+      const boton = wrapper.findAll('button').find((b) => b.text() === 'Enviar mi voz')!
+      expect(boton.attributes('disabled')).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('tras un envío exitoso, el formulario se reemplaza por el agradecimiento y no se puede reenviar', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bingoo.app')
+    const lib = useVoiceLibrary()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ data: { status: 'pending' } }),
+      { status: 201 },
+    )))
+
+    try {
+      const wrapper = mountView()
+      await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+
+      await wrapper.find('[aria-label="Nombre de tu voz para publicar"]').setValue('Tía Marta')
+      await wrapper.find('input[type="email"]').setValue('tia@example.com')
+      await wrapper.find('input[type="checkbox"]').setValue(true)
+      await wrapper.findAll('button').find((b) => b.text() === 'Enviar mi voz')!.trigger('click')
+
+      await waitUntil(() => wrapper.text().includes('quedó en revisión'))
+
+      // El formulario -incluido el botón de enviar- ya no existe: no hay
+      // forma de mandar la misma voz dos veces desde acá.
+      expect(wrapper.find('input[type="email"]').exists()).toBe(false)
+      expect(wrapper.findAll('button').some((b) => b.text() === 'Enviar mi voz')).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('al volver a montar la vista, el estado de un envío anterior no queda pegado', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bingoo.app')
+    const lib = useVoiceLibrary()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ data: { status: 'pending' } }),
+      { status: 201 },
+    )))
+
+    try {
+      const wrapper = mountView()
+      await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+
+      await wrapper.find('[aria-label="Nombre de tu voz para publicar"]').setValue('Tía Marta')
+      await wrapper.find('input[type="email"]').setValue('tia@example.com')
+      await wrapper.find('input[type="checkbox"]').setValue(true)
+      await wrapper.findAll('button').find((b) => b.text() === 'Enviar mi voz')!.trigger('click')
+      await waitUntil(() => wrapper.text().includes('quedó en revisión'))
+
+      wrapper.unmount()
+      // Sanity check: sin el reset del montaje, el singleton de módulo
+      // seguiría en 'sent' para siempre.
+      expect(useVoiceSubmission().status.value).toBe('sent')
+
+      const again = mountView()
+      await flushPromises()
+
+      expect(useVoiceSubmission().status.value).toBe('idle')
+      expect(again.text()).not.toContain('quedó en revisión')
+      expect(again.text()).toContain('Comparte tu voz con todos')
+    } finally {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
     }
   })
 })

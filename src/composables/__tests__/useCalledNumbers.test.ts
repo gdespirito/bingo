@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { calledNumbers, lastCalled, history, totalCalled, toggleNumber, resetBoard } from '../useCalledNumbers'
+import {
+  calledNumbers,
+  lastCalled,
+  history,
+  totalCalled,
+  toggleNumber,
+  resetBoard,
+  undoLastCalled,
+} from '../useCalledNumbers'
 
 describe('useCalledNumbers', () => {
   beforeEach(() => {
@@ -47,6 +55,51 @@ describe('useCalledNumbers', () => {
       toggleNumber(33)
       const stored = JSON.parse(localStorage.getItem('bingo-state')!)
       expect(stored.history).toContain(33)
+    })
+  })
+
+  describe('undoLastCalled', () => {
+    it('quita el último número cantado y lo devuelve', () => {
+      toggleNumber(10)
+      toggleNumber(25)
+
+      expect(undoLastCalled()).toBe(25)
+      expect(calledNumbers.value.has(25)).toBe(false)
+      expect(history.value).toEqual([10])
+      expect(lastCalled.value).toBe(10)
+    })
+
+    it('deja el tablero vacío al deshacer el único número', () => {
+      toggleNumber(7)
+
+      expect(undoLastCalled()).toBe(7)
+      expect(totalCalled.value).toBe(0)
+      expect(lastCalled.value).toBeNull()
+    })
+
+    it('devuelve null y no rompe si no hay nada que deshacer', () => {
+      expect(undoLastCalled()).toBeNull()
+      expect(totalCalled.value).toBe(0)
+      expect(lastCalled.value).toBeNull()
+    })
+
+    it('deshace en orden inverso al cantado, no por valor', () => {
+      toggleNumber(30)
+      toggleNumber(5)
+      toggleNumber(60)
+
+      expect(undoLastCalled()).toBe(60)
+      expect(undoLastCalled()).toBe(5)
+      expect(history.value).toEqual([30])
+    })
+
+    it('persiste el resultado en localStorage', () => {
+      toggleNumber(33)
+      toggleNumber(44)
+      undoLastCalled()
+
+      const stored = JSON.parse(localStorage.getItem('bingo-state')!)
+      expect(stored.history).toEqual([33])
     })
   })
 

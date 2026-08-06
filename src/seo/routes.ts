@@ -333,7 +333,7 @@ export const ROUTE_SEO: RouteSeo[] = [
         heading: 'Qué acepta quien dona su voz',
         paragraphs: [
           'Quien graba y envía su voz para que la use la comunidad de Bingoo declara que es la autora o el autor de la grabación y cede su uso de forma gratuita e indefinida, para que la use cualquier persona que juegue con la aplicación.',
-          'La voz se publica con el nombre que la persona eligió al enviarla, y ese nombre queda visible para todos. El correo que deja solo sirve para avisarle si su voz fue aprobada o rechazada: no se publica ni se comparte.',
+          'La voz se publica con el nombre que la persona le puso a la voz al enviarla -no su nombre propio- y ese nombre de la voz queda visible para todos. El correo que deja solo sirve para avisarle si su voz fue aprobada o rechazada: no se publica ni se comparte.',
         ],
       },
       {

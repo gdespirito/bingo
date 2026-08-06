@@ -39,10 +39,11 @@ const CONTACTO = 'hola@bingoo.app'
       </section>
 
       <section>
-        <h2 class="mb-2 text-base font-semibold text-slate-100">3. Tu nombre queda visible</h2>
+        <h2 class="mb-2 text-base font-semibold text-slate-100">3. El nombre de tu voz queda visible</h2>
         <p>
-          Tu voz se publica con el nombre que elegiste al enviarla. Ese nombre aparece junto a la
-          voz para que cualquier persona que la elija en el tablero sepa de quién es.
+          Al enviarla, le pusiste un nombre a tu voz: ese es el nombre que se publica, no tu
+          nombre propio. Aparece junto a la voz para que cualquier persona que la elija en el
+          tablero sepa cuál es.
         </p>
       </section>
 

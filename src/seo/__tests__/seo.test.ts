@@ -27,6 +27,15 @@ describe('cobertura de rutas', () => {
   })
 })
 
+describe('contenido de /terminos', () => {
+  it('aclara que lo que se publica es el nombre de la voz, no el nombre propio de quien la donó', () => {
+    const texto = getRouteSeo('terms')
+      .sections.flatMap((s) => s.paragraphs)
+      .join(' ')
+    expect(texto).toContain('no su nombre propio')
+  })
+})
+
 describe('calidad de title y description', () => {
   it.each(ROUTE_SEO)('$path tiene un title dentro del largo que muestra Google', (route) => {
     expect(route.title.length).toBeGreaterThan(20)

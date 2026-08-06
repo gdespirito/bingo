@@ -28,4 +28,11 @@ describe('TermsView', () => {
   it('explica para qué se usa el correo', () => {
     expect(mountView().text()).toContain('correo')
   })
+
+  it('aclara que lo que queda visible es el nombre de la voz, no el nombre propio de quien la donó', () => {
+    const texto = mountView().text()
+    expect(texto).toContain('nombre de tu voz')
+    expect(texto).toContain('no tu nombre propio')
+    expect(texto).not.toContain('Tu nombre queda visible')
+  })
 })

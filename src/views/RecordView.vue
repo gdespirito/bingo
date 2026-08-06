@@ -345,12 +345,22 @@ function getNumbers(start: number, end: number): number[] {
           {{ submitStatus === 'sending' ? 'Enviando...' : 'Enviar mi voz' }}
         </button>
 
-        <p v-if="submitStatus === 'sent'" class="text-center text-xs text-emerald-400">
-          ¡Gracias! Tu voz quedó en revisión. Te avisamos por correo cuando la publiquemos.
-        </p>
-        <p v-else-if="submitStatus === 'error'" class="text-center text-xs text-red-400">
-          {{ submitError }}
-        </p>
+        <!--
+          aria-live tiene que vivir en un nodo que ya esté en el DOM antes de
+          que cambie su contenido: algunos lectores de pantalla no anuncian
+          una región que recién se inserta junto con el texto (que es lo que
+          pasaría si el aria-live estuviera en el <p> que entra/sale con
+          v-if). Por eso el div envolvente siempre está montado y solo cambia
+          lo que hay adentro.
+        -->
+        <div aria-live="polite" role="status">
+          <p v-if="submitStatus === 'sent'" class="text-center text-xs text-emerald-400">
+            ¡Gracias! Tu voz quedó en revisión. Te avisamos por correo cuando la publiquemos.
+          </p>
+          <p v-else-if="submitStatus === 'error'" class="text-center text-xs text-red-400">
+            {{ submitError }}
+          </p>
+        </div>
       </div>
     </div>
   </div>

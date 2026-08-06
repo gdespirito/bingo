@@ -1,5 +1,6 @@
 import { ref, computed, watch } from 'vue'
 import { useVoiceLibrary } from './useVoiceLibrary'
+import { API_URL } from './apiConfig'
 
 export interface Speaker {
   id: string
@@ -22,8 +23,6 @@ export const remoteSpeakers: Speaker[] = [
   { id: 'josefin', name: 'Josefin', kind: 'remote', baseUrl: `${BASE_URL}/josefin` },
   { id: 'esperanza', name: 'Esperanza', kind: 'remote', baseUrl: `${BASE_URL}/esperanza` },
 ]
-
-const API_URL = import.meta.env.VITE_API_URL ?? 'https://api.bingoo.app'
 
 const library = useVoiceLibrary()
 
@@ -56,8 +55,18 @@ async function fetchRemoteVoices(): Promise<void> {
     }
     const body = (await response.json()) as { data: ApiVoicePack[] }
     const fixedIds = new Set(remoteSpeakers.map((s) => s.id))
+    // Además de nunca pisar una de las cinco voces fijas, un pack mal creado
+    // en la API podría repetir un slug: sin este segundo filtro, dos entradas
+    // con el mismo id llegarían al selector de BoardView (`:key="s.id"`) y
+    // Vue avisaría de keys duplicadas mostrando la voz dos veces. Se conserva
+    // la primera aparición de cada slug.
+    const seenSlugs = new Set<string>()
     apiSpeakers.value = (body.data ?? [])
-      .filter((pack) => !fixedIds.has(pack.slug))
+      .filter((pack) => {
+        if (fixedIds.has(pack.slug) || seenSlugs.has(pack.slug)) return false
+        seenSlugs.add(pack.slug)
+        return true
+      })
       .map((pack) => ({
         id: pack.slug,
         name: pack.name,

@@ -31,6 +31,16 @@ describe('useVoiceSubmission', () => {
 
   it('envía nombre, correo, aceptación de términos y el zip', async () => {
     await seedFullDraft()
+
+    // `FormData.get('zip')` no sirve para comprobar el adjunto: happy-dom
+    // valida `instanceof` contra su propia clase Blob interna, distinta de
+    // la de node:buffer que usa buildVoiceZip (necesaria para que IndexedDB
+    // pueda clonar el blob vía structuredClone), así que un Blob real
+    // termina coaccionado a texto ("[object Blob]") al pasar por form.get()
+    // en este entorno de test. Se espía form.set() para inspeccionar el
+    // argumento tal como lo pasó useVoiceSubmission, sin depender de esa
+    // limitación puntual de happy-dom.
+    const setSpy = vi.spyOn(FormData.prototype, 'set')
     let capturado: FormData | null = null
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
       capturado = init.body as FormData
@@ -44,7 +54,13 @@ describe('useVoiceSubmission', () => {
     expect(capturado!.get('name')).toBe('Tía Marta')
     expect(capturado!.get('email')).toBe('tia@example.com')
     expect(capturado!.get('terms_accepted')).toBe('1')
-    expect(capturado!.get('zip')).toBeInstanceOf(Blob)
+
+    const zipCall = setSpy.mock.calls.find(([key]) => key === 'zip')
+    expect(zipCall).toBeDefined()
+    const zipArg = zipCall![1]
+    expect(typeof zipArg).not.toBe('string')
+    expect((zipArg as Blob).size).toBeGreaterThan(0)
+    setSpy.mockRestore()
   })
 
   it('reporta el error de validación que devuelve la API', async () => {

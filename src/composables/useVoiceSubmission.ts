@@ -1,10 +1,9 @@
 import { ref } from 'vue'
 import { useVoiceLibrary } from './useVoiceLibrary'
 import { TOTAL_NUMBERS } from './voiceZip'
+import { API_URL } from './apiConfig'
 
 export type SubmissionStatus = 'idle' | 'sending' | 'sent' | 'error'
-
-const API_URL = import.meta.env.VITE_API_URL ?? 'https://api.bingoo.app'
 
 const status = ref<SubmissionStatus>('idle')
 const errorMessage = ref('')

@@ -312,4 +312,35 @@ describe('RecordView', () => {
     expect(wrapper.text()).toContain('Comparte tu voz con todos')
     expect(wrapper.text()).toContain('términos de uso')
   })
+
+  it('anuncia el resultado del envío en una región aria-live', async () => {
+    useVoiceSubmission().reset()
+    const lib = useVoiceLibrary()
+    for (let n = 1; n <= TOTAL_NUMBERS; n++) await lib.saveDraftClip(n, blobFor(`n${n}`))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ data: { status: 'pending' } }),
+      { status: 201 },
+    )))
+
+    try {
+      const wrapper = mountView()
+      await waitUntil(() => wrapper.text().includes('Comparte tu voz con todos'))
+
+      const liveRegion = wrapper.find('[aria-live="polite"]')
+      expect(liveRegion.exists()).toBe(true)
+      // Está montada desde el principio (no recién cuando llega el
+      // resultado): algunos lectores de pantalla no anuncian una región
+      // aria-live que se inserta al mismo tiempo que su contenido.
+      expect(liveRegion.text()).toBe('')
+
+      await wrapper.find('input[type="email"]').setValue('tia@example.com')
+      await wrapper.find('input[type="checkbox"]').setValue(true)
+      await wrapper.findAll('button').find((b) => b.text() === 'Enviar mi voz')!.trigger('click')
+
+      await waitUntil(() => liveRegion.text().includes('Gracias'))
+      expect(liveRegion.text()).toContain('quedó en revisión')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

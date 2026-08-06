@@ -198,4 +198,22 @@ describe('useBingoAudio', () => {
     expect(speakers.value.filter((s) => s.kind === 'remote')).toHaveLength(5)
     vi.unstubAllGlobals()
   })
+
+  it('no duplica un slug que la api devuelve dos veces', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      data: [
+        { id: 1, slug: 'tia-marta', name: 'Tía Marta', base_url: 'https://storage.freshwork.dev/bingo/tia-marta' },
+        { id: 2, slug: 'tia-marta', name: 'Tía Marta (otro registro)', base_url: 'https://storage.freshwork.dev/bingo/tia-marta-2' },
+      ],
+    }), { status: 200 })))
+
+    const { fetchRemoteVoices, speakers } = useBingoAudio()
+    await fetchRemoteVoices()
+
+    const tiaMartas = speakers.value.filter((s) => s.id === 'tia-marta')
+    expect(tiaMartas).toHaveLength(1)
+    // Se conserva la primera aparición.
+    expect(tiaMartas[0]!.name).toBe('Tía Marta')
+    vi.unstubAllGlobals()
+  })
 })

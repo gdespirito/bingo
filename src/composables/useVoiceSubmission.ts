@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { useVoiceLibrary } from './useVoiceLibrary'
 import { TOTAL_NUMBERS } from './voiceZip'
-import { API_URL } from './apiConfig'
+import { apiUrl } from './apiConfig'
 
 export type SubmissionStatus = 'idle' | 'sending' | 'sent' | 'error'
 
@@ -45,7 +45,7 @@ async function submit(name: string, email: string, voiceId: string): Promise<voi
     form.set('terms_accepted', '1')
     form.set('zip', zip, 'voz.zip')
 
-    const response = await fetch(`${API_URL}/api/voice-packs`, {
+    const response = await fetch(`${apiUrl()}/api/voice-packs`, {
       method: 'POST',
       body: form,
     })

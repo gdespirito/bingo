@@ -1,6 +1,6 @@
 import { ref, computed, watch } from 'vue'
 import { useVoiceLibrary } from './useVoiceLibrary'
-import { API_URL } from './apiConfig'
+import { apiUrl } from './apiConfig'
 
 export interface Speaker {
   id: string
@@ -48,7 +48,7 @@ const speakers = computed<Speaker[]>(() => [
 
 async function fetchRemoteVoices(): Promise<void> {
   try {
-    const response = await fetch(`${API_URL}/api/voice-packs`)
+    const response = await fetch(`${apiUrl()}/api/voice-packs`)
     if (!response.ok) {
       apiSpeakers.value = []
       return
@@ -96,6 +96,18 @@ const audioCache = new Map<string, HTMLAudioElement>()
 watch(soundEnabled, (v) => localStorage.setItem(SOUND_KEY, String(v)))
 watch(selectedSpeakerId, (v) => localStorage.setItem(SPEAKER_KEY, v))
 
+// `library.refresh()` (IndexedDB) resuelve en milisegundos; `fetchRemoteVoices()`
+// (red) puede tardar segundos o directamente fallar. Si el watch de abajo
+// reaccionara al primer cambio de `speakers` -el que dispara el refresh
+// local, casi inmediato- vería la lista con las voces de la API todavía sin
+// llegar: un id guardado en localStorage que corresponde a una voz publicada
+// no aparecería todavía, y el watch la reasignaría a Cristian. Como el watch
+// de persistencia de arriba graba cualquier cambio de `selectedSpeakerId`,
+// esa reasignación quedaría guardada para siempre, aunque la voz de la API
+// llegara un instante después. `sourcesReady` bloquea la reasignación hasta
+// que ambas fuentes hayan terminado de resolver (con éxito o no).
+const sourcesReady = ref(false)
+
 // Si la voz local seleccionada desaparece de la lista (se borra, o se
 // regraba y queda incompleta), no hay que seguir cayendo en silencio a
 // Cristian: se reasigna explícitamente a la primera voz remota. Este watch
@@ -105,6 +117,7 @@ watch(selectedSpeakerId, (v) => localStorage.setItem(SPEAKER_KEY, v))
 // IndexedDB y un id local recién restaurado de localStorage no se descarta
 // por error.
 watch(speakers, (list) => {
+  if (!sourcesReady.value) return
   if (!list.some((s) => s.id === selectedSpeakerId.value)) {
     selectedSpeakerId.value = remoteSpeakers[0]!.id
   }
@@ -191,10 +204,23 @@ async function playNumber(num: number) {
   audio.play().catch(() => {})
 }
 
+// Junta las dos fuentes que alimentan `speakers` (la librería local y la
+// API) y solo entonces levanta `sourcesReady`, para que el watch de arriba
+// pueda confiar en que la lista ya está completa antes de decidir si
+// reasignar la voz seleccionada.
+async function initSources(): Promise<void> {
+  const tasks: Promise<unknown>[] = [library.refresh()]
+  // Sin VITE_API_URL no hay backend al que pedirle nada (ver apiConfig.ts):
+  // ni vale la pena esperar por una petición que ni se va a hacer, ni tiene
+  // sentido dispararla contra un host que no existe.
+  if (apiUrl()) tasks.push(fetchRemoteVoices())
+  await Promise.allSettled(tasks)
+  sourcesReady.value = true
+}
+
 // Auto-preload on first use if enabled
 if (soundEnabled.value) preloadAll()
-void library.refresh()
-void fetchRemoteVoices()
+void initSources()
 
 export function useBingoAudio() {
   return {

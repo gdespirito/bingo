@@ -37,3 +37,6 @@ __screenshots__/
 
 # Vite
 *.timestamp-*-*.mjs
+
+# Worktrees temporales que crea Claude Code; no son parte del proyecto.
+.claude/worktrees/

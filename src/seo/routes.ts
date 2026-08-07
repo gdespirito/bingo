@@ -337,10 +337,24 @@ export const ROUTE_SEO: RouteSeo[] = [
         ],
       },
       {
+        heading: 'La grabación sigue siendo de quien la donó',
+        paragraphs: [
+          'La cesión no es exclusiva y solo cubre el uso dentro de Bingoo: quien dona su voz puede seguir usando esos mismos audios donde quiera. Bingoo no puede venderlos ni cederlos a un tercero para un uso distinto de hacer sonar los números del juego.',
+          'Solo se puede enviar la voz propia. Si la grabación es de otra persona, esa persona tiene que aceptar estos términos; si es de un menor de 18 años, quien envía tiene que ser su madre, padre o quien lo tenga legalmente a cargo.',
+        ],
+      },
+      {
         heading: 'Revisión y retiro de una voz',
         paragraphs: [
           'Bingoo revisa cada voz antes de publicarla y puede rechazarla o retirarla en cualquier momento, sin necesidad de dar una explicación.',
-          'Quien quiera que una voz ya publicada se retire puede escribir indicando el nombre con el que se publicó.',
+          'Quien quiera que una voz ya publicada se retire puede escribir indicando el nombre con el que se publicó. Al retirarla deja de ofrecerse y sus audios se borran del servidor, aunque los navegadores de quienes ya la escucharon pueden conservar una copia en caché por un tiempo.',
+        ],
+      },
+      {
+        heading: 'Qué datos se guardan',
+        paragraphs: [
+          'Además de los audios se guardan el correo -solo para avisar el resultado de la revisión-, la dirección IP y la fecha en que se aceptaron estos términos como constancia, y la versión del texto que estaba vigente en ese momento.',
+          'Quien donó su voz puede pedir en cualquier momento acceder a esos datos, corregirlos o eliminarlos. Eliminar los datos es independiente de retirar la voz: se puede pedir una cosa, la otra, o las dos.',
         ],
       },
     ],
@@ -358,7 +372,17 @@ export const ROUTE_SEO: RouteSeo[] = [
       {
         question: '¿Puedo pedir que retiren mi voz después de publicada?',
         answer:
-          'Sí. Basta con escribir indicando el nombre con el que se publicó tu voz para pedir que se retire.',
+          'Sí. Basta con escribir indicando el nombre con el que se publicó tu voz para pedir que se retire, sin dar explicaciones. Deja de ofrecerse y sus audios se borran del servidor, aunque los navegadores de quienes ya la escucharon pueden conservar una copia en caché por un tiempo.',
+      },
+      {
+        question: '¿Puedo seguir usando mi grabación en otra parte?',
+        answer:
+          'Sí. La cesión no es exclusiva y solo cubre el uso dentro de Bingoo: la grabación sigue siendo tuya y puedes usarla, compartirla o publicarla donde quieras.',
+      },
+      {
+        question: '¿Puedo enviar la voz de otra persona o de un niño?',
+        answer:
+          'Solo si esa persona acepta estos términos. Si es menor de 18 años, quien envía la grabación tiene que ser su madre, padre o quien lo tenga legalmente a cargo.',
       },
     ],
   },

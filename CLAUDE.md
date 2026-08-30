@@ -20,9 +20,13 @@ There are no linting or testing tools configured.
 
 **Tech stack:** Vue 3 (Composition API with `<script setup>`), Vue Router, TypeScript, Tailwind CSS 4, Vite 7.
 
-**Two views:**
-- `BoardView.vue` (`/`) — Bingo number grid (75 numbers in 5 BINGO columns), speech recognition for calling numbers, call history sidebar
+**Four views:**
+- `BoardView.vue` (`/`) — Bingo number grid (75 numbers in 5 BINGO columns), speech recognition for calling numbers, call history sidebar. Also holds undo, a two-tap reset and the projection overlay (big current number for a screen the room reads from a distance; Esc exits).
 - `CardsView.vue` (`/cartones`) — CRUD for bingo cards, photo upload with OCR via OpenAI Vision API (gpt-4o), HEIC-to-JPEG conversion for iOS
+- `GenerateView.vue` (`/generar`) — random printable cards, letter-size print layout
+- `RecordView.vue` (`/grabar`) — record your own voice for the 75 numbers, export as zip
+
+Analytics drives these: `numero_desmarcado` carries `origen` (`celda` vs `deshacer`) precisely because a run of untoggles used to be the only way to tell "I mistapped" from "I'm clearing the board by hand". Keep that property if you touch the board.
 
 **State management:** Single composable `useBingoState.ts` manages all app state (called numbers, cards, game modes). Uses `ref()`/`computed()` with localStorage persistence under keys: `bingo-state`, `bingo-cards`, `bingo-gamemode`, `bingo-openai-key`.
 

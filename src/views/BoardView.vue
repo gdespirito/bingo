@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 
 import { useBingoState } from '@/composables/useBingoState'
 import { useBingoAudio } from '@/composables/useBingoAudio'
@@ -14,6 +14,7 @@ const {
   totalCalled,
   toggleNumber,
   resetBoard,
+  undoLastCalled,
   columns,
   getLetterForNumber,
   getColorForNumber,
@@ -65,7 +66,14 @@ function onToggle(num: number) {
       total_llamados: totalCalled.value,
     })
   } else {
-    track('numero_desmarcado', { numero: num, columna: getLetterForNumber(num) })
+    // `origen` distingue el error puntual del barrido para limpiar el tablero:
+    // sin él, los dos casos se ven iguales en analítica.
+    track('numero_desmarcado', {
+      numero: num,
+      columna: getLetterForNumber(num),
+      origen: 'celda',
+      total_llamados: totalCalled.value,
+    })
   }
   justToggled.value = num
   if (toggleTimer) clearTimeout(toggleTimer)
@@ -77,10 +85,59 @@ const randomResult = ref<number | null>(null)
 const randomAnimating = ref(false)
 const randomKey = ref(0)
 
+// ── Deshacer y reinicio ──
+// La analítica mostró partidas enteras desmarcadas número por número: el
+// reinicio no se encontraba y no había forma de corregir el último cantado.
+function onUndo() {
+  const undone = undoLastCalled()
+  if (undone === null) return
+  track('numero_desmarcado', {
+    numero: undone,
+    columna: getLetterForNumber(undone),
+    origen: 'deshacer',
+    total_llamados: totalCalled.value,
+  })
+}
+
+const confirmingReset = ref(false)
+let resetTimer: ReturnType<typeof setTimeout> | null = null
+
 function onReset() {
+  // Dos toques en vez de `confirm()`: el diálogo nativo interrumpe la partida
+  // y en móvil tapa el tablero completo.
+  if (!confirmingReset.value) {
+    confirmingReset.value = true
+    if (resetTimer) clearTimeout(resetTimer)
+    resetTimer = setTimeout(() => { confirmingReset.value = false }, 4000)
+    return
+  }
+  if (resetTimer) clearTimeout(resetTimer)
+  confirmingReset.value = false
   track('tablero_reiniciado', { total_llamados: totalCalled.value })
   resetBoard()
 }
+
+// ── Modo proyección ──
+// El uso real es una pantalla que varios miran de lejos, así que este modo
+// deja el número actual y los últimos cantados, sin nada más alrededor.
+const projecting = ref(false)
+
+function toggleProjection() {
+  projecting.value = !projecting.value
+  track(projecting.value ? 'proyeccion_activada' : 'proyeccion_desactivada', {
+    total_llamados: totalCalled.value,
+  })
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && projecting.value) toggleProjection()
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+  if (resetTimer) clearTimeout(resetTimer)
+})
 
 function drawRandomNumber() {
   const available: number[] = []
@@ -130,6 +187,19 @@ function drawRandomNumber() {
           <span class="text-[0.65rem] font-semibold uppercase tracking-wider text-slate-500">Llamados</span>
           <span class="text-lg font-bold text-slate-300">{{ totalCalled }}<span class="text-slate-600">/75</span></span>
         </div>
+        <button
+          v-if="lastCalled"
+          type="button"
+          title="Deshacer el último número cantado"
+          class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-300 transition-all hover:border-amber-600 hover:bg-amber-600/15 hover:text-amber-300 active:scale-95"
+          @click="onUndo"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14 4 9l5-5"/>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+          Deshacer
+        </button>
       </div>
 
       <!-- Primary CTA -->
@@ -240,10 +310,22 @@ function drawRandomNumber() {
       </template>
       <span class="mx-1 hidden h-4 w-px bg-slate-700 sm:inline-block"></span>
       <button
-        class="cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium text-slate-600 transition-all hover:bg-slate-800 hover:text-red-400"
+        type="button"
+        class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-400 transition-all hover:border-slate-600 hover:text-slate-200"
+        @click="toggleProjection"
+      >
+        📺 Proyectar
+      </button>
+      <button
+        type="button"
+        :title="confirmingReset ? 'Toca de nuevo para borrar todos los números' : 'Borra todos los números cantados'"
+        class="cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all"
+        :class="confirmingReset
+          ? 'border-red-500 bg-red-600 text-white'
+          : 'border-slate-700 bg-slate-800 text-slate-400 hover:border-red-600 hover:bg-red-600/15 hover:text-red-300'"
         @click="onReset"
       >
-        Reiniciar
+        {{ confirmingReset ? '¿Seguro? Toca otra vez' : '🗑️ Reiniciar' }}
       </button>
     </div>
 
@@ -279,5 +361,55 @@ function drawRandomNumber() {
 
       <HistoryPanel :history="history" />
     </div>
+
+    <!-- Modo proyección: pantalla que el resto de la mesa mira de lejos. -->
+    <Teleport to="body">
+      <div
+        v-if="projecting"
+        class="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-[4vh] bg-slate-950 px-[4vw] py-[4vh]"
+      >
+        <button
+          type="button"
+          aria-label="Salir del modo proyección"
+          class="absolute right-4 top-4 cursor-pointer rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-500 transition-colors hover:border-slate-700 hover:text-slate-300"
+          @click="toggleProjection"
+        >
+          Salir (Esc)
+        </button>
+
+        <!-- Número actual: la única cosa que se tiene que leer desde el fondo. -->
+        <div
+          v-if="lastCalled"
+          :key="lastCalled"
+          class="animate-[pop-in_0.3s_ease] rounded-[3vw] px-[6vw] py-[2vh] text-center font-black leading-none text-white"
+          :style="{
+            background: getColorForNumber(lastCalled),
+            boxShadow: '0 0 8vh ' + getColorForNumber(lastCalled) + '55',
+            fontSize: 'clamp(5rem, 26vh, 22rem)',
+          }"
+        >
+          {{ getLetterForNumber(lastCalled) }}-{{ lastCalled }}
+        </div>
+        <div v-else class="text-center font-black leading-none text-slate-800" style="font-size: clamp(4rem, 20vh, 16rem)">
+          --
+        </div>
+
+        <!-- Últimos cantados, para quien se perdió uno. -->
+        <div v-if="history.length > 1" class="flex flex-wrap items-center justify-center gap-[1.2vw]">
+          <span
+            v-for="num in history.slice(-6, -1).reverse()"
+            :key="num"
+            class="rounded-[1vw] px-[1.6vw] py-[0.6vh] font-black text-white/90"
+            :style="{ background: getColorForNumber(num) + 'cc', fontSize: 'clamp(1.5rem, 6vh, 4.5rem)' }"
+          >
+            {{ getLetterForNumber(num) }}-{{ num }}
+          </span>
+        </div>
+
+        <p class="font-semibold tracking-wider text-slate-600" style="font-size: clamp(0.9rem, 3vh, 2rem)">
+          {{ totalCalled }} de 75 · bingoo.app
+        </p>
+      </div>
+    </Teleport>
   </div>
 </template>

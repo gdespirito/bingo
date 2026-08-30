@@ -129,23 +129,67 @@ describe('BoardView', () => {
     expect(drawBtn).toBeDefined()
   })
 
-  it('resets board when Reiniciar is clicked', async () => {
+  it('pide confirmación antes de reiniciar y borra al segundo toque', async () => {
     const wrapper = mountBoardView()
     const { calledNumbers } = useBingoState()
 
-    // Call a number first
     const btn5 = wrapper
       .findAll('button')
       .find((btn) => btn.text().trim() === '5')!
     await btn5.trigger('click')
     expect(calledNumbers.value.size).toBe(1)
 
-    // Click reset
     const resetBtn = wrapper
       .findAll('button')
       .find((btn) => btn.text().includes('Reiniciar'))!
+
+    // Primer toque: solo pide confirmación, el tablero queda intacto.
     await resetBtn.trigger('click')
+    expect(calledNumbers.value.size).toBe(1)
+    expect(wrapper.text()).toContain('¿Seguro?')
+
+    // Segundo toque: ahora sí borra.
+    const confirmBtn = wrapper
+      .findAll('button')
+      .find((btn) => btn.text().includes('¿Seguro?'))!
+    await confirmBtn.trigger('click')
     expect(calledNumbers.value.size).toBe(0)
+  })
+
+  it('deshace el último número cantado sin tocar los anteriores', async () => {
+    const wrapper = mountBoardView()
+    const { calledNumbers, lastCalled } = useBingoState()
+
+    for (const value of ['5', '20']) {
+      await wrapper.findAll('button').find((btn) => btn.text().trim() === value)!.trigger('click')
+    }
+    expect(calledNumbers.value.size).toBe(2)
+    expect(lastCalled.value).toBe(20)
+
+    const undoBtn = wrapper
+      .findAll('button')
+      .find((btn) => btn.text().includes('Deshacer'))!
+    await undoBtn.trigger('click')
+
+    expect(calledNumbers.value.has(20)).toBe(false)
+    expect(calledNumbers.value.has(5)).toBe(true)
+    expect(lastCalled.value).toBe(5)
+  })
+
+  it('no ofrece deshacer cuando el tablero está vacío', () => {
+    const wrapper = mountBoardView()
+    expect(wrapper.findAll('button').some((btn) => btn.text().includes('Deshacer'))).toBe(false)
+  })
+
+  it('muestra el número actual en el modo proyección', async () => {
+    const wrapper = mountBoardView()
+
+    await wrapper.findAll('button').find((btn) => btn.text().trim() === '5')!.trigger('click')
+    await wrapper.findAll('button').find((btn) => btn.text().includes('Proyectar'))!.trigger('click')
+
+    // El overlay se teletransporta al body, fuera del árbol del wrapper.
+    expect(document.body.textContent).toContain('B-5')
+    expect(document.body.textContent).toContain('Salir (Esc)')
   })
 
   it('agrupa las voces propias aparte de las de la app', async () => {
